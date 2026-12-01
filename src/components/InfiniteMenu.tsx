@@ -34,13 +34,17 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 	const menuItems = items.length ? items : defaultItems;
 	const pathId = useId();
 	const canvasRef = useRef<HTMLCanvasElement>(null);
+	const interactionRef = useRef<HTMLDivElement>(null);
 	const [activeItem, setActiveItem] = useState<MenuItem>(menuItems[0]);
 	const [isMoving, setIsMoving] = useState(true);
 	const [webglAvailable, setWebglAvailable] = useState(true);
+	const [readyItems, setReadyItems] = useState<MenuItem[] | null>(null);
+	const isLoading = webglAvailable && readyItems !== menuItems;
 
 	useEffect(() => {
 		const canvas = canvasRef.current;
-		if (!canvas) return;
+		const interactionArea = interactionRef.current;
+		if (!canvas || !interactionArea) return;
 
 		let lastIndex: number | null = null;
 		let sketch: InfiniteGridMenu;
@@ -55,6 +59,8 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 				},
 				setIsMoving,
 				(instance) => instance.run(),
+				interactionArea,
+				() => setReadyItems(menuItems),
 			);
 		} catch {
 			setWebglAvailable(false);
@@ -71,15 +77,21 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 
 	return (
 		<main className="travel-page">
+			{isLoading && (
+				<div className="loading-screen" role="status" aria-live="polite">
+					<span className="loading-orbit" aria-hidden="true" />
+					<span>Preparando nuestros viajes…</span>
+				</div>
+			)}
 			<div className="ambient" aria-hidden="true">
 				<div key={activeItem.image} className="ambient-photo" style={{ backgroundImage: `url("${activeItem.image}")` }} />
 				<div className="shooting-star shooting-star--first" />
 				<div className="shooting-star shooting-star--second" />
+				<canvas ref={canvasRef} className="space-canvas" aria-hidden="true" />
 			</div>
 
-			<section className={`experience${webglAvailable ? "" : " experience--unavailable"}`} aria-label="Nuestros viajes">
-				<div className={`sphere-wrap${webglAvailable ? "" : " sphere-wrap--unavailable"}`}>
-					<canvas ref={canvasRef} className="sphere-canvas" aria-hidden="true" />
+			<section className={`experience${webglAvailable ? "" : " experience--unavailable"}`} aria-label="Nuestros viajes" aria-busy={isLoading}>
+				<div ref={interactionRef} className={`sphere-wrap${webglAvailable ? "" : " sphere-wrap--unavailable"}`}>
 					{webglAvailable && (
 						<>
 							<svg className={`destination${isMoving ? " destination--moving" : ""}`} viewBox="0 0 1000 1000" aria-hidden="true">

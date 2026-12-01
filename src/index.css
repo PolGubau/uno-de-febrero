@@ -25,16 +25,42 @@ body { margin: 0; }
 .travel-page {
   position: relative;
   isolation: isolate;
-  min-height: 100svh;
+  min-height: 100vh;
+  min-height: 100dvh;
   overflow: hidden;
   padding: 0 clamp(22px, 5vw, 76px);
 }
+
+.loading-screen {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  background: radial-gradient(ellipse at center, #182b3a, #080d18 70%);
+  color: #d9e7e8;
+  font-size: 14px;
+  letter-spacing: .04em;
+}
+.loading-orbit {
+  width: 42px;
+  height: 42px;
+  border: 2px solid #a7cbda33;
+  border-top-color: #d9e7e8;
+  border-radius: 50%;
+  animation: loading-orbit 1s linear infinite;
+}
+@keyframes loading-orbit { to { transform: rotate(360deg); } }
 
 .ambient {
   position: absolute;
   z-index: -1;
   inset: 0 0 auto;
-  height: 100svh;
+  height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   pointer-events: none;
   background: radial-gradient(ellipse at 50% 48%, #182b3a 0%, #0c1523 38%, #080d18 80%);
@@ -61,6 +87,8 @@ body { margin: 0; }
   animation: ambient-enter 240ms ease-out both;
 }
 
+.space-canvas { position: absolute; z-index: 1; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; }
+
 .shooting-star {
   position: absolute;
   width: clamp(45px, 8vw, 110px);
@@ -84,17 +112,16 @@ body { margin: 0; }
   justify-content: center;
   align-items: center;
   max-width: 1200px;
-  min-height: 100svh;
+  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0 auto;
   padding: 20px 0;
 }
 
 .experience--unavailable { min-height: 180px; }
-.sphere-wrap { position: relative; width: min(100%, 1000px); height: min(68svh, 700px); margin: 0 auto; }
-.sphere-canvas { position: relative; display: block; width: 100%; height: 100%; cursor: grab; }
-.sphere-canvas:active { cursor: grabbing; }
-.sphere-wrap--unavailable { display: grid; place-items: center; height: auto; min-height: 120px; }
-.sphere-wrap--unavailable .sphere-canvas { display: none; }
+.sphere-wrap { position: relative; width: min(100%, 1000px); height: min(68svh, 700px); margin: 0 auto; cursor: grab; }
+.sphere-wrap:active { cursor: grabbing; }
+.sphere-wrap--unavailable { display: grid; place-items: center; height: auto; min-height: 120px; cursor: auto; }
 .fallback-message { max-width: 360px; text-align: center; color: #b9cbd0; }
 
 .destination { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 160ms ease; }
@@ -128,6 +155,7 @@ body { margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .loading-orbit { animation: none; }
   .ambient-photo { animation: none; }
   .shooting-star { animation: none; }
   .destination { transition: none; }

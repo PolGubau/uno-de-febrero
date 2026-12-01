@@ -27,7 +27,8 @@ void main() {
     vec2 uv = vec2(atan(position.x, position.z) / (2. * PI) + .5,
                    acos(clamp(position.y, -1., 1.)) / PI);
     float light = .58 + .42 * max(dot(normalize(vNormal), normalize(vec3(.4, .6, 1.))), 0.);
-    outColor = vec4(texture(uTexture, uv).rgb * light, 1.);
+    vec3 surface = mix(texture(uTexture, uv).rgb, vec3(.06, .11, .15), .5);
+    outColor = vec4(surface * light, 1.);
 }`;
 
 const cloudFragmentShader = `#version 300 es
@@ -43,7 +44,7 @@ void main() {
                    acos(clamp(position.y, -1., 1.)) / PI);
     float coverage = texture(uTexture, uv).r;
     float light = .65 + .35 * max(dot(normalize(vNormal), normalize(vec3(.4, .6, 1.))), 0.);
-    outColor = vec4(vec3(light), smoothstep(.08, .85, coverage) * .72);
+    outColor = vec4(vec3(light), smoothstep(.08, .85, coverage) * .3);
 }`;
 
 /** Renders NASA's equirectangular Blue Marble image on a rotating sphere. */
@@ -71,16 +72,16 @@ export class EarthRenderer {
 		texture: WebGLUniformLocation | null;
 	};
 
-	constructor(private gl: WebGL2RenderingContext, onLoad: () => void) {
+	constructor(private gl: WebGL2RenderingContext, onLoad: () => void, onSettled: () => void = () => undefined) {
 		try {
-			this.init(onLoad);
+			this.init(onLoad, onSettled);
 		} catch (error) {
 			this.dispose();
 			throw error;
 		}
 	}
 
-	private init(onLoad: () => void): void {
+	private init(onLoad: () => void, onSettled: () => void): void {
 		const gl = this.gl;
 		this.program = createProgram(gl, [vertexShader, fragmentShader], null, { aPosition: 0 });
 		if (!this.program) throw new Error("Failed to create Earth program.");
@@ -108,25 +109,36 @@ export class EarthRenderer {
 		if (!geometry.indexBuffer) throw new Error("Failed to create Earth index buffer.");
 		this.buffers.push(geometry.indexBuffer);
 
-		this.texture = this.loadTexture("/earth.webp", [25, 57, 78, 255], onLoad);
+		this.texture = this.loadTexture("/earth.webp", [25, 57, 78, 255], onLoad, onSettled);
 		this.cloudTexture = this.loadTexture("/earth-clouds.webp", [0, 0, 0, 255], () => {
 			this.cloudsLoaded = true;
 			onLoad();
-		});
+		}, onSettled);
 	}
 
-	private loadTexture(src: string, placeholder: number[], onLoad: () => void): WebGLTexture {
+	private loadTexture(src: string, placeholder: number[], onLoad: () => void, onSettled: () => void): WebGLTexture {
 		const gl = this.gl;
 		const texture = createAndSetupTexture(gl, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE);
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(placeholder));
 		const image = new Image();
+		let settled = false;
+		const finish = () => {
+			if (this.disposed || settled) return;
+			settled = true;
+			onSettled();
+		};
 		image.onload = () => {
 			if (this.disposed) return;
-			gl.activeTexture(gl.TEXTURE0);
-			gl.bindTexture(gl.TEXTURE_2D, texture);
-			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
-			onLoad();
+			try {
+				gl.activeTexture(gl.TEXTURE0);
+				gl.bindTexture(gl.TEXTURE_2D, texture);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+				onLoad();
+			} finally {
+				finish();
+			}
 		};
+		image.onerror = finish;
 		image.src = src;
 		return texture;
 	}

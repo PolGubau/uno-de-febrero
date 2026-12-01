@@ -6,23 +6,17 @@ type Body = { position: vec3; radius: number; color: [number, number, number]; s
 type Mesh = { vao: WebGLVertexArrayObject; count: number };
 
 // Positions form a surrounding sky, rather than competing with the photo globe for depth.
+const SPACE_DISTANCE = 1.5;
+const distant = (x: number, y: number, z: number) => vec3.fromValues(x * SPACE_DISTANCE, y * SPACE_DISTANCE, z * SPACE_DISTANCE);
 export const spaceBodies: Body[] = [
-	{ position: vec3.fromValues(-2.6, 1.6, -4), radius: 0.33, color: [0.76, 0.81, 0.84], style: 1 },
-	{ position: vec3.fromValues(2.5, 1.65, -4), radius: 0.38, color: [0.92, 0.57, 0.38], style: 0, ring: true },
-	{ position: vec3.fromValues(-2.5, -1.8, -4), radius: 0.29, color: [0.46, 0.73, 0.76], style: 0 },
-	{ position: vec3.fromValues(2.45, -1.9, -4), radius: 0.31, color: [0.72, 0.55, 0.80], style: 0 },
-	{ position: vec3.fromValues(3.5, 1.4, 3), radius: 0.36, color: [0.86, 0.63, 0.48], style: 0, ring: true },
-	{ position: vec3.fromValues(-3.5, -1.5, 3), radius: 0.32, color: [0.52, 0.71, 0.77], style: 1 },
-	{ position: vec3.fromValues(0, 4.5, 1), radius: 0.35, color: [0.79, 0.64, 0.84], style: 0 },
-	{ position: vec3.fromValues(0, -4.5, 1), radius: 0.32, color: [0.87, 0.68, 0.44], style: 0 },
-	{ position: vec3.fromValues(-2.5, 1.8, 4), radius: 0.30, color: [0.82, 0.69, 0.65], style: 1 },
-	{ position: vec3.fromValues(2.5, -1.8, 4), radius: 0.38, color: [0.52, 0.72, 0.80], style: 0, ring: true },
-	{ position: vec3.fromValues(4.5, 1.7, -1), radius: 0.34, color: [0.89, 0.65, 0.44], style: 0 },
-	{ position: vec3.fromValues(4.5, -1.7, 1), radius: 0.28, color: [0.72, 0.78, 0.86], style: 1 },
-	{ position: vec3.fromValues(-4.5, 1.7, 1), radius: 0.34, color: [0.72, 0.57, 0.80], style: 0 },
-	{ position: vec3.fromValues(-4.5, -1.7, -1), radius: 0.29, color: [0.84, 0.72, 0.55], style: 0 },
-	{ position: vec3.fromValues(1.8, 4.2, -1.8), radius: 0.30, color: [0.59, 0.77, 0.73], style: 0 },
-	{ position: vec3.fromValues(-1.8, -4.2, -1.8), radius: 0.33, color: [0.83, 0.66, 0.72], style: 1 },
+	{ position: distant(-2.6, 1.6, -4), radius: 0.33, color: [0.76, 0.81, 0.84], style: 1 },
+	{ position: distant(2.5, 1.65, -4), radius: 0.38, color: [0.92, 0.57, 0.38], style: 0, ring: true },
+	{ position: distant(-2.5, 1.8, 4), radius: 0.30, color: [0.82, 0.69, 0.65], style: 1 },
+	{ position: distant(2.5, -1.8, 4), radius: 0.38, color: [0.52, 0.72, 0.80], style: 0, ring: true },
+	{ position: distant(4.5, 1.7, -1), radius: 0.34, color: [0.89, 0.65, 0.44], style: 0 },
+	{ position: distant(-4.5, -1.7, -1), radius: 0.29, color: [0.84, 0.72, 0.55], style: 0 },
+	{ position: distant(0, 4.5, 1), radius: 0.35, color: [0.79, 0.64, 0.84], style: 0 },
+	{ position: distant(0, -4.5, 1), radius: 0.32, color: [0.87, 0.68, 0.44], style: 0 },
 ];
 
 const vertexShader = `#version 300 es
@@ -42,6 +36,7 @@ const fragmentShader = `#version 300 es
 precision highp float;
 uniform vec3 uColor;
 uniform int uStyle;
+uniform float uOpacity;
 in vec3 vPosition;
 in vec3 vNormal;
 out vec4 outColor;
@@ -63,7 +58,7 @@ void main() {
         if (distance(vPosition.xy, vec2(0., .12)) < .13 && vPosition.z > .1) color = vec3(.27, .65, .79);
     }
     float light = .56 + .44 * max(dot(normalize(vNormal), normalize(vec3(.4, .6, 1.))), 0.);
-    outColor = vec4(color * light, 1.);
+    outColor = vec4(color * light, uOpacity);
 }`;
 
 /** Point and direction along a curved route, in the same coordinate system as the planets. */
@@ -126,7 +121,7 @@ export class SpaceRenderer {
 	private sphere!: Mesh;
 	private ring!: Mesh;
 	private rocket!: Mesh;
-	private locations!: { model: WebGLUniformLocation | null; projection: WebGLUniformLocation | null; color: WebGLUniformLocation | null; style: WebGLUniformLocation | null };
+	private locations!: { model: WebGLUniformLocation | null; projection: WebGLUniformLocation | null; color: WebGLUniformLocation | null; style: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null };
 	private projection = mat4.create();
 	private model = mat4.create();
 	private elapsed = 0;
@@ -135,7 +130,7 @@ export class SpaceRenderer {
 		try {
 			this.program = createProgram(gl, [vertexShader, fragmentShader], null, { aPosition: 0, aNormal: 1 });
 			if (!this.program) throw new Error("Failed to create space program.");
-			this.locations = { model: gl.getUniformLocation(this.program, "uModel"), projection: gl.getUniformLocation(this.program, "uProjection"), color: gl.getUniformLocation(this.program, "uColor"), style: gl.getUniformLocation(this.program, "uStyle") };
+			this.locations = { model: gl.getUniformLocation(this.program, "uModel"), projection: gl.getUniformLocation(this.program, "uProjection"), color: gl.getUniformLocation(this.program, "uColor"), style: gl.getUniformLocation(this.program, "uStyle"), opacity: gl.getUniformLocation(this.program, "uOpacity") };
 			const sphere = new IcosahedronGeometry().subdivide(3).spherize();
 			this.sphere = this.createMesh({ vertices: sphere.vertexData, normals: sphere.normalData, indices: sphere.indexData });
 			this.ring = this.createMesh(ringGeometry());
@@ -168,39 +163,62 @@ export class SpaceRenderer {
 		mat4.perspective(this.projection, fov, aspect, .1, 40);
 		gl.useProgram(this.program);
 		gl.uniformMatrix4fv(this.locations.projection, false, this.projection);
+		gl.enable(gl.BLEND);
+		gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 		for (const body of spaceBodies) {
+			const opacity = this.edgeOpacity(body.position, orientation, body.radius * (body.ring ? 1.75 : 1));
+			if (opacity === 0) continue;
 			mat4.fromQuat(this.model, orientation as quat);
 			mat4.translate(this.model, this.model, body.position);
 			mat4.scale(this.model, this.model, [body.radius, body.radius, body.radius]);
-			this.draw(this.sphere, body.color, body.style);
+			this.draw(this.sphere, body.color, body.style, opacity);
 			if (body.ring) {
 				mat4.rotateZ(this.model, this.model, .35);
 				mat4.rotateX(this.model, this.model, .35);
 				gl.disable(gl.CULL_FACE);
-				this.draw(this.ring, [0.82, 0.69, 0.58], 3);
+				this.draw(this.ring, [0.82, 0.69, 0.58], 3, opacity);
 				gl.enable(gl.CULL_FACE);
 			}
 		}
-		for (const [index, from, to, bend] of [[0, 0, 1, 3], [1, 2, 3, -3], [2, 4, 8, .75], [3, 10, 11, .6]] as const) {
+		for (const [index, from, to, bend] of [[0, 0, 1, 3], [1, 2, 3, .75]] as const) {
 			const phase = (this.elapsed / 16000 + index * .38) % 2;
 			const progress = phase <= 1 ? phase : 2 - phase;
-			const route = rocketPosition(spaceBodies[from], spaceBodies[to], progress, bend);
+			const route = rocketPosition(spaceBodies[from], spaceBodies[to], progress, bend * SPACE_DISTANCE);
+			const opacity = this.edgeOpacity(route.position, orientation, .23);
+			if (opacity === 0) continue;
 			if (phase > 1) vec3.negate(route.direction, route.direction);
 			const rotation = quat.rotationTo(quat.create(), [0, 1, 0], route.direction);
 			mat4.fromQuat(this.model, orientation as quat);
 			mat4.translate(this.model, this.model, route.position);
 			mat4.multiply(this.model, this.model, mat4.fromQuat(mat4.create(), rotation));
 			mat4.scale(this.model, this.model, [.23, .23, .23]);
-			this.draw(this.rocket, [.92, .93, .90], 2);
+			this.draw(this.rocket, [.92, .93, .90], 2, opacity);
 		}
 		gl.bindVertexArray(null);
+		gl.disable(gl.BLEND);
 	}
 
-	private draw(mesh: Mesh, color: [number, number, number], style: number): void {
+	/** Fade out before the bounding sphere reaches any edge of the perspective frustum. */
+	private edgeOpacity(position: vec3, orientation: Readonly<quat>, radius: number): number {
+		const [x, y, z] = vec3.transformQuat(vec3.create(), position, orientation as quat);
+		const horizontal = this.projection[0];
+		const vertical = this.projection[5];
+		const margin = Math.min(
+			(-z - Math.abs(x) * horizontal) / Math.hypot(horizontal, 1) - radius,
+			(-z - Math.abs(y) * vertical) / Math.hypot(vertical, 1) - radius,
+			-z - .1 - radius,
+			40 + z - radius,
+		);
+		const fade = Math.max(0, Math.min(1, margin / radius));
+		return fade * fade * (3 - 2 * fade);
+	}
+
+	private draw(mesh: Mesh, color: [number, number, number], style: number, opacity: number): void {
 		const gl = this.gl;
 		gl.uniformMatrix4fv(this.locations.model, false, this.model);
 		gl.uniform3f(this.locations.color, ...color);
 		gl.uniform1i(this.locations.style, style);
+		gl.uniform1f(this.locations.opacity, opacity);
 		gl.bindVertexArray(mesh.vao);
 		gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
 	}

@@ -17,7 +17,7 @@ require.extensions[".css"] = () => {};
 
 const { ArcballControl } = require("../src/components/menu/helpers/controls.tsx");
 const { InfiniteGridMenu } = require("../src/components/menu/helpers/grid.tsx");
-const { DiscGeometry } = require("../src/components/menu/helpers/geometries.tsx");
+const { DiscGeometry, IcosahedronGeometry } = require("../src/components/menu/helpers/geometries.tsx");
 const { rocketPosition, spaceBodies } = require("../src/components/menu/helpers/space.ts");
 const InfiniteMenu = require("../src/components/InfiniteMenu.tsx").default;
 const App = require("../src/App.tsx").default;
@@ -57,10 +57,20 @@ test("space and shooting stars are decorative and respect reduced motion", () =>
   const css = fs.readFileSync("src/index.css", "utf8");
   assert.match(html, /class="ambient" aria-hidden="true"/);
   assert.doesNotMatch(html, /class="distant-moon"/);
-  assert.match(html, /<canvas[^>]*aria-hidden="true"/);
+  assert.match(html, /<canvas class="space-canvas" aria-hidden="true"/);
   assert.equal((html.match(/class="shooting-star shooting-star--/g) || []).length, 2);
   assert.match(css, /\.ambient\s*\{[^}]*pointer-events:\s*none/);
+  assert.match(css, /\.ambient\s*\{[^}]*height:\s*100dvh/);
+  assert.match(css, /\.space-canvas\s*\{[^}]*width:\s*100%;\s*height:\s*100%/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.shooting-star\s*\{\s*animation:\s*none/);
+});
+
+test("the loading screen announces its status and respects reduced motion", () => {
+  const html = renderToStaticMarkup(createElement(InfiniteMenu));
+  const css = fs.readFileSync("src/index.css", "utf8");
+  assert.match(html, /class="loading-screen" role="status"[^>]*>.*Preparando nuestros viajes/);
+  assert.match(html, /aria-busy="true"/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.loading-orbit\s*\{\s*animation:\s*none/);
 });
 
 test("Earth and cloud textures are bundled WebP files", () => {
@@ -73,16 +83,20 @@ test("Earth and cloud textures are bundled WebP files", () => {
 
 test("rocket routes connect the surfaces of their planets and curve between them", () => {
   const [from, to] = spaceBodies;
-  const start = rocketPosition(from, to, 0, 3);
-  const middle = rocketPosition(from, to, .5, 3);
-  const end = rocketPosition(from, to, 1, 3);
+  const start = rocketPosition(from, to, 0, 4.5);
+  const middle = rocketPosition(from, to, .5, 4.5);
+  const end = rocketPosition(from, to, 1, 4.5);
   assert.ok(Math.abs(vec3.distance(start.position, from.position) - from.radius) < 1e-5);
   assert.ok(Math.abs(vec3.distance(end.position, to.position) - to.radius) < 1e-5);
   assert.ok(middle.position[1] > (start.position[1] + end.position[1]) / 2);
   assert.ok(middle.position[1] / -middle.position[2] > .7, "the route rises above the central photo");
   assert.ok(Math.abs(vec3.length(middle.direction) - 1) < 1e-5);
   assert.ok(vec3.distance(start.position, end.position) > 1);
-  for (const body of spaceBodies.slice(0, 4)) {
+  assert.equal(spaceBodies.length, 8, "the background contains fewer planets");
+  for (const body of spaceBodies) {
+    assert.ok(body.radius / vec3.length(body.position) < .055, "planets appear small and distant");
+  }
+  for (const body of spaceBodies.slice(0, 2)) {
     assert.ok(body.position[2] < 0);
     assert.ok(Math.abs(body.position[0] / body.position[2]) < .9);
     assert.ok(Math.abs(body.position[1] / body.position[2]) < .9);
@@ -159,7 +173,10 @@ class FakeCanvas {
   }
   addEventListener(type, handler) { this.listeners.set(type, handler); }
   removeEventListener(type) { this.listeners.delete(type); }
-  getBoundingClientRect() { return { left: this.left, top: this.top }; }
+  getBoundingClientRect() {
+    return { left: this.left, top: this.top, width: this.clientWidth, height: this.clientHeight,
+      right: this.left + this.clientWidth, bottom: this.top + this.clientHeight };
+  }
   setPointerCapture(pointerId) { this.capturedPointer = pointerId; }
   dispatch(type, event) { this.listeners.get(type)?.(event); }
   getContext(type, options) { this.contextOptions = options; return this.gl; }
@@ -201,7 +218,7 @@ test("the gallery settles, wakes, handles image failures and releases resources"
     addEventListener: (_type, callback) => { motionQuery.onChange = callback; },
     removeEventListener: () => { motionQuery.onChange = null; },
   };
-  global.window = { devicePixelRatio: 1, matchMedia: () => motionQuery };
+  global.window = { devicePixelRatio: 2, matchMedia: () => motionQuery };
   const documentListeners = new Map();
   const drawnImages = [];
   const clearedCells = [];
@@ -231,8 +248,15 @@ test("the gallery settles, wakes, handles image failures and releases resources"
   const uploads = [];
   const draws = [];
   let captureModels = false;
+  let captureViewports = false;
   const models = [];
-  const gl = new Proxy({ drawingBufferWidth: 400, drawingBufferHeight: 400 }, {
+  const viewports = [];
+  let currentModel, currentProjection, currentStyle, currentOpacity;
+  const canvas = new FakeCanvas();
+  canvas.clientWidth = 1000;
+  canvas.clientHeight = 700;
+  const area = new FakeCanvas(300, 100);
+  const gl = new Proxy({ get drawingBufferWidth() { return canvas.width; }, get drawingBufferHeight() { return canvas.height; } }, {
     get(target, key) {
       if (key in target) return target[key];
       if (typeof key === "string" && key === key.toUpperCase()) return 1;
@@ -241,20 +265,28 @@ test("the gallery settles, wakes, handles image failures and releases resources"
       if (key === "getUniformLocation") return (_program, name) => ({ name });
       if (String(key).startsWith("create")) return () => ({});
       if (key === "uniformMatrix4fv") return (location, _transpose, matrix) => {
-        if (captureModels && location?.name === "uModel") models.push([...matrix]);
+        if (!captureModels) return;
+        if (location?.name === "uModel") currentModel = [...matrix];
+        if (location?.name === "uProjection") currentProjection = [...matrix];
       };
+      if (key === "uniform1i") return (location, value) => { if (captureModels && location?.name === "uStyle") currentStyle = value; };
+      if (key === "uniform1f") return (location, value) => { if (captureModels && location?.name === "uOpacity") currentOpacity = value; };
+      if (key === "viewport") return (...args) => { if (captureViewports) viewports.push(args); };
       if (key === "texImage2D" || key === "texSubImage2D") return (...args) => uploads.push([key, args]);
-      if (key === "drawElements" || key === "drawElementsInstanced") return (...args) => draws.push([key, args]);
+      if (key === "drawElements" || key === "drawElementsInstanced") return (...args) => {
+        draws.push([key, args]);
+        if (captureModels && key === "drawElements") models.push({ model: currentModel, projection: currentProjection, style: currentStyle, opacity: currentOpacity });
+      };
       if (String(key).startsWith("delete")) return (resource) => deleted.push([key, resource]);
       return () => {};
     },
   });
-  const canvas = new FakeCanvas();
   canvas.gl = gl;
   gl.canvas = canvas;
   const items = ["ok", "portrait", "missing"].map((image) => ({ image, title: image, date: new Date(), locale: "ca" }));
   const movements = [];
-  const gallery = new InfiniteGridMenu(canvas, items, () => {}, (moving) => movements.push(moving), (instance) => instance.run());
+  let ready = 0;
+  const gallery = new InfiniteGridMenu(canvas, items, () => {}, (moving) => movements.push(moving), (instance) => instance.run(), area, () => ready++);
   assert.ok(gallery.discGeo instanceof DiscGeometry, "the gallery renders photos as discs");
   assert.equal(canvas.contextOptions.alpha, true);
   assert.equal(canvas.contextOptions.premultipliedAlpha, false);
@@ -267,7 +299,10 @@ test("the gallery settles, wakes, handles image failures and releases resources"
   assert.deepEqual(uploads.map(([method]) => method), ["texImage2D", "texImage2D", "texImage2D", "texSubImage2D", "texSubImage2D", "texImage2D", "texImage2D"]);
   assert.equal(uploads.at(-2)[1].at(-1), earthImage, "the Earth image reaches its texture");
   assert.equal(uploads.at(-1)[1].at(-1), cloudImage, "the cloud image reaches its texture");
+  assert.equal(ready, 0, "the loader waits for every photo");
   missingImage.onerror();
+  missingImage.onerror();
+  assert.equal(ready, 0, "the loader remains until the completed scene is rendered");
   assert.equal(uploads.length, 7, "a failed photo keeps its placeholder");
   for (let i = 0; frames.size && i < 2000; i++) {
     const [id, callback] = frames.entries().next().value;
@@ -275,6 +310,7 @@ test("the gallery settles, wakes, handles image failures and releases resources"
     callback(time += 16);
   }
   assert.equal(frames.size, 0, "animation should stop after settling");
+  assert.equal(ready, 1, "the loader completes once after failed and loaded assets settle");
   assert.deepEqual(movements, [false], "the label appears only after the photo settles");
   earthImage.onload();
   assert.equal(frames.size, 1, "a late Earth texture wakes the settled renderer");
@@ -285,19 +321,80 @@ test("the gallery settles, wakes, handles image failures and releases resources"
   const restingOrientation = [...gallery.control.orientation];
   assert.deepEqual(draws.slice(-3).map(([method]) => method), ["drawElements", "drawElements", "drawElementsInstanced"], "Earth and clouds are rendered before the photos");
   assert.equal(draws.at(-3)[1][1], 20 * 4 ** 4 * 3, "the Earth is a subdivided sphere");
+  captureViewports = true;
+  gallery.render();
+  captureViewports = false;
+  assert.deepEqual(viewports, [[0, 0, 2000, 1400], [600, 400, 800, 800]], "space fills the viewport while Earth stays aligned with its interaction area");
+  assert.ok(Math.abs(gallery.space.projection[0] - .7) < 1e-6, "space uses the viewport aspect ratio");
+  assert.equal(gallery.camera.aspect, 1, "Earth keeps the interaction area's aspect ratio");
+  canvas.clientWidth = 600;
+  canvas.clientHeight = 900;
+  area.left = 120;
+  area.top = 225;
+  area.clientWidth = 360;
+  area.clientHeight = 450;
+  gallery.resize();
+  captureViewports = true;
+  gallery.render();
+  captureViewports = false;
+  assert.deepEqual(viewports.slice(-2), [[0, 0, 1200, 1800], [240, 450, 720, 900]], "resizing updates both viewports at device pixel ratio 2");
+  assert.ok(Math.abs(gallery.camera.aspect - .8) < 1e-6);
+  assert.ok(Math.abs(gallery.space.projection[5] - 2 / 3) < 1e-6);
+  canvas.clientWidth = 1000;
+  canvas.clientHeight = 700;
+  area.left = 300;
+  area.top = 100;
+  area.clientWidth = 400;
+  area.clientHeight = 400;
+  gallery.resize();
+  const [resizeFrameId, resizeFrame] = frames.entries().next().value;
+  frames.delete(resizeFrameId);
+  resizeFrame(time += 16);
   captureModels = true;
+  gallery.space.render(quat.create(), 1000 / 700);
+  const backgroundMoon = models.splice(0)[0];
+  const moonCenter = vec4.transformMat4(vec4.create(), [0, 0, 0, 1], backgroundMoon.model);
+  const moonClip = vec4.transformMat4(vec4.create(), moonCenter, backgroundMoon.projection);
+  assert.ok((moonClip[0] / moonClip[3] + 1) * canvas.clientWidth / 2 < area.left, "planets can appear outside the photo area");
   gallery.space.render(quat.create(), 1);
   const initialModels = models.splice(0);
-  const rotation = quat.setAxisAngle(quat.create(), [0, 1, 0], .4);
+  const rotation = quat.setAxisAngle(quat.create(), [0, 0, 1], .1);
   gallery.space.render(rotation, 1);
   const rotatedModels = models.splice(0);
   const expectedPosition = vec3.transformQuat(vec3.create(), spaceBodies[0].position, rotation);
-  assert.ok(vec3.distance(rotatedModels[0].slice(12, 15), expectedPosition) < 1e-5, "planets share the drag rotation");
-  assert.notDeepEqual(rotatedModels.at(-4), initialModels.at(-4), "rockets share the drag rotation");
+  assert.ok(vec3.distance(rotatedModels[0].model.slice(12, 15), expectedPosition) < 1e-5, "planets share the drag rotation");
+  const initialRocket = initialModels.find(({ style }) => style === 2);
+  const rotatedRocket = rotatedModels.find(({ style }) => style === 2);
+  assert.ok(initialRocket && rotatedRocket);
+  assert.notDeepEqual(rotatedRocket.model, initialRocket.model, "rockets share the drag rotation");
   gallery.space.advance(4000);
   gallery.space.render(quat.create(), 1);
-  assert.notDeepEqual(models.at(-4).slice(12, 15), initialModels.at(-4).slice(12, 15), "rockets move along their routes");
+  assert.notDeepEqual(models.find(({ style }) => style === 2).model.slice(12, 15), initialRocket.model.slice(12, 15), "rockets move along their routes");
   models.length = 0;
+  const sphereVertices = new IcosahedronGeometry().subdivide(3).spherize().vertices.map(({ position }) => position);
+  const ringVertices = Array.from({ length: 48 }, (_, i) => [1.75 * Math.cos(i * Math.PI / 24), 0, 1.75 * Math.sin(i * Math.PI / 24)]);
+  let faded = false;
+  let rendered = 0;
+  for (const aspect of [.65, 1, 1.7]) {
+    for (let step = 0; step < 24; step++) {
+      const orientation = quat.fromEuler(quat.create(), step * 17, step * 31, step * 11);
+      gallery.space.render(orientation, aspect);
+      for (const { model, projection, style, opacity } of models.splice(0)) {
+        assert.ok(opacity > 0 && opacity <= 1);
+        if (opacity < .999) faded = true;
+        if (style === 2) continue;
+        rendered++;
+        for (const position of style === 3 ? ringVertices : sphereVertices) {
+          const world = vec4.transformMat4(vec4.create(), [...position, 1], model);
+          const clip = vec4.transformMat4(vec4.create(), world, projection);
+          assert.ok(clip[3] > 0 && Math.abs(clip[0]) <= clip[3] + 1e-5 && Math.abs(clip[1]) <= clip[3] + 1e-5,
+            `planet or ring clipped at aspect ${aspect}, rotation ${step}`);
+        }
+      }
+    }
+  }
+  assert.ok(rendered > 0, "planets remain visible");
+  assert.ok(faded, "objects fade before reaching a viewport edge");
   captureModels = false;
   const matrix = gallery.discInstances.matrices[gallery.findNearestVertexIndex()];
   const center = vec4.transformMat4(vec4.create(), [0, 0, 0, 1], matrix);
@@ -336,8 +433,8 @@ test("the gallery settles, wakes, handles image failures and releases resources"
     return false;
   };
   for (const [width, height] of [[400, 400], [390, 500], [1000, 700]]) {
-    canvas.clientWidth = width;
-    canvas.clientHeight = height;
+    area.clientWidth = width;
+    area.clientHeight = height;
     gallery.updateProjectionMatrix();
     for (let selected = 0; selected < gallery.instancePositions.length; selected++) {
       const direction = vec3.normalize(vec3.create(), gallery.instancePositions[selected]);
@@ -391,16 +488,16 @@ test("the gallery settles, wakes, handles image failures and releases resources"
   gallery.camera.position[2] = 3;
   gallery.control.update = originalUpdate;
   quat.copy(gallery.control.orientation, restingOrientation);
-  canvas.clientWidth = 400;
-  canvas.clientHeight = 400;
+  area.clientWidth = 400;
+  area.clientHeight = 400;
   gallery.updateProjectionMatrix();
   const restingFov = gallery.camera.fov;
   const selectedIndex = gallery.findNearestVertexIndex();
   const initialDirection = vec3.transformQuat(vec3.create(), gallery.instancePositions[selectedIndex], gallery.control.orientation);
-  canvas.dispatch("pointerdown", { pointerId: 2, clientX: 100, clientY: 100 });
+  area.dispatch("pointerdown", { pointerId: 2, clientX: area.left + 100, clientY: area.top + 100 });
   assert.equal(frames.size, 1, "interaction should wake the renderer");
   assert.equal(movements.at(-1), true, "the label hides as soon as dragging starts");
-  canvas.dispatch("pointermove", { pointerId: 2, clientX: 220, clientY: 160 });
+  area.dispatch("pointermove", { pointerId: 2, clientX: area.left + 220, clientY: area.top + 160 });
   let [id, callback] = frames.entries().next().value;
   frames.delete(id);
   callback(time += 16);
@@ -427,7 +524,7 @@ test("the gallery settles, wakes, handles image failures and releases resources"
     assert.ok(vec3.distance(vec3.normalize(center, center), rotated) < 1e-4, "photos rotate with the Earth's surface");
     assert.ok(Math.abs(Math.hypot(photo[0], photo[1], photo[2]) - 0.10) < 1e-4, "dragging keeps photos uniformly sized");
   }
-  canvas.dispatch("pointerup", { pointerId: 2 });
+  area.dispatch("pointerup", { pointerId: 2 });
   for (let i = 0; frames.size && i < 2000; i++) {
     [id, callback] = frames.entries().next().value;
     frames.delete(id);
@@ -482,6 +579,7 @@ test("the gallery settles, wakes, handles image failures and releases resources"
   gallery.dispose();
   assert.equal(frames.size, 0);
   assert.equal(canvas.listeners.size, 0);
+  assert.equal(area.listeners.size, 0);
   assert.equal(documentListeners.size, 0);
   assert.equal(motionQuery.onChange, null);
   assert.equal(deleted.filter(([method, resource]) => method === "deleteBuffer" && resource).length, 15);
@@ -490,4 +588,26 @@ test("the gallery settles, wakes, handles image failures and releases resources"
   earthImage.onload();
   cloudImage.onload();
   assert.equal(uploads.length, 8, "images finishing after disposal are not uploaded");
+
+  const pendingImages = new Map();
+  global.Image = class { set src(value) { pendingImages.set(value, this); } };
+  let fallbackReady = 0;
+  const fallbackGallery = new InfiniteGridMenu(canvas, [items[0]], () => {}, () => {}, undefined, area, () => fallbackReady++);
+  pendingImages.get("ok").onerror();
+  pendingImages.get("/earth.webp").onerror();
+  assert.equal(fallbackReady, 0, "the loader still waits for clouds");
+  pendingImages.get("/earth-clouds.webp").onerror();
+  assert.equal(fallbackGallery.earth.cloudsLoaded, false, "failed clouds do not start cloud animation");
+  const [fallbackFrameId, fallbackFrame] = frames.entries().next().value;
+  frames.delete(fallbackFrameId);
+  fallbackFrame(time += 16);
+  assert.equal(fallbackReady, 1, "texture errors do not trap the loader");
+  fallbackGallery.dispose();
+
+  let disposedReady = 0;
+  const disposedGallery = new InfiniteGridMenu(canvas, [items[0]], () => {}, () => {}, undefined, area, () => disposedReady++);
+  disposedGallery.dispose();
+  for (const image of pendingImages.values()) image.onerror();
+  assert.equal(disposedReady, 0, "late image failures do not notify a disposed gallery");
+  assert.equal(frames.size, 0);
 });

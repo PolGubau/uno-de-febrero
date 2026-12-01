@@ -3,7 +3,7 @@ import { quat, vec2, vec3 } from "gl-matrix";
 type UpdateCallback = (deltaTime: number) => void;
 
 export class ArcballControl {
-	private canvas: HTMLCanvasElement;
+	private element: HTMLElement;
 	private updateCallback: UpdateCallback;
 	private onInteraction: () => void;
 	private activePointer: number | null = null;
@@ -25,31 +25,31 @@ export class ArcballControl {
 	private readonly EPSILON = 0.1;
 	private readonly IDENTITY_QUAT = quat.create();
 
-	constructor(canvas: HTMLCanvasElement, updateCallback?: UpdateCallback, onInteraction?: () => void) {
-		this.canvas = canvas;
+	constructor(element: HTMLElement, updateCallback?: UpdateCallback, onInteraction?: () => void) {
+		this.element = element;
 		this.updateCallback = updateCallback || (() => undefined);
 		this.onInteraction = onInteraction || (() => undefined);
 
-		canvas.addEventListener("pointerdown", this.handlePointerDown);
-		canvas.addEventListener("pointerup", this.handlePointerEnd);
-		canvas.addEventListener("pointercancel", this.handlePointerEnd);
-		canvas.addEventListener("lostpointercapture", this.handlePointerEnd);
-		canvas.addEventListener("pointermove", this.handlePointerMove);
+		element.addEventListener("pointerdown", this.handlePointerDown);
+		element.addEventListener("pointerup", this.handlePointerEnd);
+		element.addEventListener("pointercancel", this.handlePointerEnd);
+		element.addEventListener("lostpointercapture", this.handlePointerEnd);
+		element.addEventListener("pointermove", this.handlePointerMove);
 
 		// disable default panning in touch UIs
-		canvas.style.touchAction = "none";
+		element.style.touchAction = "none";
 	}
 
 	public dispose(): void {
-		this.canvas.removeEventListener("pointerdown", this.handlePointerDown);
-		this.canvas.removeEventListener("pointerup", this.handlePointerEnd);
-		this.canvas.removeEventListener("pointercancel", this.handlePointerEnd);
-		this.canvas.removeEventListener("lostpointercapture", this.handlePointerEnd);
-		this.canvas.removeEventListener("pointermove", this.handlePointerMove);
+		this.element.removeEventListener("pointerdown", this.handlePointerDown);
+		this.element.removeEventListener("pointerup", this.handlePointerEnd);
+		this.element.removeEventListener("pointercancel", this.handlePointerEnd);
+		this.element.removeEventListener("lostpointercapture", this.handlePointerEnd);
+		this.element.removeEventListener("pointermove", this.handlePointerMove);
 	}
 
 	private setPointerPosition(event: PointerEvent): void {
-		const rect = this.canvas.getBoundingClientRect();
+		const rect = this.element.getBoundingClientRect();
 		vec2.set(this.pointerPos, event.clientX - rect.left, event.clientY - rect.top);
 	}
 
@@ -59,7 +59,7 @@ export class ArcballControl {
 		this.setPointerPosition(event);
 		vec2.copy(this.previousPointerPos, this.pointerPos);
 		this.isPointerDown = true;
-		this.canvas.setPointerCapture(event.pointerId);
+		this.element.setPointerCapture(event.pointerId);
 		this.onInteraction();
 	};
 
@@ -191,8 +191,8 @@ export class ArcballControl {
 
 	private project(pos: vec2): vec3 {
 		const r = 2;
-		const w = this.canvas.clientWidth;
-		const h = this.canvas.clientHeight;
+		const w = this.element.clientWidth;
+		const h = this.element.clientHeight;
 		const s = Math.max(w, h) - 1;
 
 		// map to [-1, 1]

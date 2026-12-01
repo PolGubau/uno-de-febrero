@@ -93,6 +93,8 @@ export class InfiniteGridMenu {
 	private movementActive = true;
 	private frameId: number | null = null;
 	private disposed = false;
+	private pendingAssets = 0;
+	private readyNotified = false;
 	private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 	private TARGET_FRAME_DURATION = 1000 / 60; // 60 fps
@@ -123,6 +125,8 @@ export class InfiniteGridMenu {
 		private onActiveItemChange: ActiveItemCallback,
 		private onMovementChange: MovementChangeCallback,
 		onInit?: InitCallback,
+		private interactionArea: HTMLElement = canvas,
+		private onReady: () => void = () => undefined,
 	) {
 		try {
 			this.init(onInit);
@@ -133,16 +137,8 @@ export class InfiniteGridMenu {
 	}
 
 	public resize(): void {
-		const needsResize = resizeCanvasToDisplaySize(this.canvas);
+		resizeCanvasToDisplaySize(this.canvas);
 		if (!this.gl) return;
-		if (needsResize) {
-			this.gl.viewport(
-				0,
-				0,
-				this.gl.drawingBufferWidth,
-				this.gl.drawingBufferHeight,
-			);
-		}
 		this.updateProjectionMatrix();
 		this.run();
 	}
@@ -197,6 +193,10 @@ export class InfiniteGridMenu {
 			if (this.earth?.cloudsLoaded) this.earth.advanceClouds(this._deltaTime);
 		}
 		this.render();
+		if (!this.readyNotified && this.pendingAssets === 0) {
+			this.readyNotified = true;
+			this.onReady();
+		}
 
 		const snapTarget = this.control.snapTargetDirection;
 		const settled = !this.control.isPointerDown && snapTarget !== null &&
@@ -298,12 +298,13 @@ export class InfiniteGridMenu {
 		this.initDiscInstances(this.DISC_INSTANCE_COUNT);
 
 		// Texture
+		this.pendingAssets = this.items.length + 2;
 		this.initTexture();
-		this.earth = new EarthRenderer(gl, () => this.run());
+		this.earth = new EarthRenderer(gl, () => this.run(), this.assetSettled);
 		this.space = new SpaceRenderer(gl);
 
 		// Arcball
-		this.control = new ArcballControl(this.canvas, (deltaTime) =>
+		this.control = new ArcballControl(this.interactionArea, (deltaTime) =>
 			this.onControlUpdate(deltaTime), () => {
 				this.setMovementActive(true);
 				this.run();
@@ -322,6 +323,12 @@ export class InfiniteGridMenu {
 			onInit(this);
 		}
 	}
+
+	private assetSettled = (): void => {
+		if (this.disposed) return;
+		this.pendingAssets--;
+		if (this.pendingAssets === 0) this.run();
+	};
 
 	private initTexture(): void {
 		if (!this.gl) return;
@@ -344,37 +351,47 @@ export class InfiniteGridMenu {
 		cell.width = cellSize;
 		cell.height = cellSize;
 		const cellContext = cell.getContext("2d");
-		if (!atlasContext || !cellContext) return;
+		if (!atlasContext || !cellContext) throw new Error("Failed to create photo atlas.");
 		atlasContext.fillStyle = "#dee2db";
 		atlasContext.fillRect(0, 0, atlas.width, atlas.height);
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
 
 		this.items.forEach((item, i) => {
 			const img = new Image();
+			let settled = false;
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				this.assetSettled();
+			};
 			img.crossOrigin = "anonymous";
 			img.onload = () => {
 				if (this.disposed) return;
-				const x = (i % this.atlasSize) * cellSize;
-				const y = Math.floor(i / this.atlasSize) * cellSize;
-				const size = Math.min(img.width, img.height);
-				cellContext.clearRect(0, 0, cellSize, cellSize);
-				cellContext.drawImage(
-					img,
-					(img.width - size) / 2,
-					(img.height - size) / 2,
-					size,
-					size,
-					0,
-					0,
-					cellSize,
-					cellSize,
-				);
-				gl.bindTexture(gl.TEXTURE_2D, this.tex);
-				gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cell);
-				this.run();
+				try {
+					const x = (i % this.atlasSize) * cellSize;
+					const y = Math.floor(i / this.atlasSize) * cellSize;
+					const size = Math.min(img.width, img.height);
+					cellContext.clearRect(0, 0, cellSize, cellSize);
+					cellContext.drawImage(
+						img,
+						(img.width - size) / 2,
+						(img.height - size) / 2,
+						size,
+						size,
+						0,
+						0,
+						cellSize,
+						cellSize,
+					);
+					gl.bindTexture(gl.TEXTURE_2D, this.tex);
+					gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cell);
+					this.run();
+				} finally {
+					finish();
+				}
 			};
 			// A missing image leaves its placeholder without blocking the others.
-			img.onerror = () => undefined;
+			img.onerror = finish;
 			img.src = item.image;
 		});
 	}
@@ -481,6 +498,7 @@ export class InfiniteGridMenu {
 
 	private render(): void {
 		if (!this.gl || !this.discProgram) return;
+		if (!this.canvas.clientWidth || !this.canvas.clientHeight || !this.interactionArea.clientWidth || !this.interactionArea.clientHeight) return;
 		const gl = this.gl;
 
 		gl.enable(gl.CULL_FACE);
@@ -488,9 +506,20 @@ export class InfiniteGridMenu {
 
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-		this.space?.render(this.control.orientation, this.camera.aspect);
+		gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+		this.space?.render(this.control.orientation, this.canvas.clientWidth / this.canvas.clientHeight);
 		// Space is a background: never let distant objects cover Earth or photos.
 		gl.clear(gl.DEPTH_BUFFER_BIT);
+		const canvasRect = this.canvas.getBoundingClientRect();
+		const areaRect = this.interactionArea.getBoundingClientRect();
+		const scaleX = gl.drawingBufferWidth / canvasRect.width;
+		const scaleY = gl.drawingBufferHeight / canvasRect.height;
+		gl.viewport(
+			Math.round((areaRect.left - canvasRect.left) * scaleX),
+			Math.round((canvasRect.bottom - areaRect.bottom) * scaleY),
+			Math.round(areaRect.width * scaleX),
+			Math.round(areaRect.height * scaleY),
+		);
 		this.earth?.render(this.camera.matrices.view, this.camera.matrices.projection, this.control.orientation);
 		gl.useProgram(this.discProgram);
 
@@ -548,8 +577,8 @@ export class InfiniteGridMenu {
 
 	private updateProjectionMatrix(): void {
 		if (!this.gl) return;
-		const canvasEl = this.gl.canvas as HTMLCanvasElement;
-		this.camera.aspect = canvasEl.clientWidth / canvasEl.clientHeight;
+		if (!this.interactionArea.clientWidth || !this.interactionArea.clientHeight) return;
+		this.camera.aspect = this.interactionArea.clientWidth / this.interactionArea.clientHeight;
 		const height = this.SPHERE_RADIUS * 0.35;
 		const distance = this.CAMERA_REST_Z;
 		if (this.camera.aspect > 1) {
