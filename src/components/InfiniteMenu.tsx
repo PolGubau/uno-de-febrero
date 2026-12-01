@@ -73,7 +73,6 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 		<main className="travel-page">
 			<div className="ambient" aria-hidden="true">
 				<div key={activeItem.image} className="ambient-photo" style={{ backgroundImage: `url("${activeItem.image}")` }} />
-				<div className="distant-moon" />
 				<div className="shooting-star shooting-star--first" />
 				<div className="shooting-star shooting-star--second" />
 			</div>

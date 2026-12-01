@@ -61,18 +61,6 @@ body { margin: 0; }
   animation: ambient-enter 240ms ease-out both;
 }
 
-.distant-moon {
-  position: absolute;
-  top: 14%;
-  right: 12%;
-  width: clamp(32px, 4vw, 58px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: url("/moon.webp") center / cover;
-  opacity: .7;
-  box-shadow: inset -8px -6px 15px #10182780, 0 0 24px #d7e6fa18;
-}
-
 .shooting-star {
   position: absolute;
   width: clamp(45px, 8vw, 110px);
@@ -134,7 +122,6 @@ body { margin: 0; }
 @keyframes ambient-enter { from { opacity: 0; } to { opacity: .09; } }
 
 @media (max-width: 600px) {
-  .distant-moon { top: 12%; right: 9%; }
   .sphere-wrap { height: min(58svh, 500px); }
   .sphere-wrap--unavailable { height: auto; }
   .trip-list ul { grid-template-columns: 1fr; }

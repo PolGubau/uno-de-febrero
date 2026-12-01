@@ -10,6 +10,7 @@ import {
 import { DiscGeometry, IcosahedronGeometry } from "./geometries";
 import { discFragShaderSource, discVertShaderSource } from "./shaders";
 import { EarthRenderer } from "./earth";
+import { SpaceRenderer } from "./space";
 
 export interface MenuItem {
 	image: string;
@@ -53,6 +54,7 @@ export class InfiniteGridMenu {
 	private worldMatrix = mat4.create();
 	private tex: WebGLTexture | null = null;
 	private earth: EarthRenderer | null = null;
+	private space: SpaceRenderer | null = null;
 	private control!: ArcballControl;
 
 	private discLocations!: {
@@ -159,6 +161,7 @@ export class InfiniteGridMenu {
 		this.control?.dispose();
 		if (!this.gl) return;
 		this.earth?.dispose();
+		this.space?.dispose();
 		this.geometryBuffers.forEach((buffer) => this.gl?.deleteBuffer(buffer));
 		this.gl.deleteBuffer(this.discInstances?.buffer ?? null);
 		this.gl.deleteVertexArray(this.discVAO);
@@ -189,7 +192,10 @@ export class InfiniteGridMenu {
 		this._frames += this._deltaFrames;
 
 		if (this.movementActive) this.animate(this._deltaTime);
-		if (!this.reducedMotion.matches && this.earth?.cloudsLoaded) this.earth.advanceClouds(this._deltaTime);
+		if (!this.reducedMotion.matches) {
+			this.space?.advance(this._deltaTime);
+			if (this.earth?.cloudsLoaded) this.earth.advanceClouds(this._deltaTime);
+		}
 		this.render();
 
 		const snapTarget = this.control.snapTargetDirection;
@@ -198,7 +204,7 @@ export class InfiniteGridMenu {
 			Math.abs(this.control.rotationVelocity) < 0.0001 &&
 			Math.abs(this.camera.position[2] - this.CAMERA_REST_Z) < 0.001;
 		this.setMovementActive(!settled);
-		if (!settled || (this.earth?.cloudsLoaded && !this.reducedMotion.matches)) this.run();
+		if (!settled || (this.space && !this.reducedMotion.matches)) this.run();
 		else this._time = 0;
 	};
 
@@ -294,6 +300,7 @@ export class InfiniteGridMenu {
 		// Texture
 		this.initTexture();
 		this.earth = new EarthRenderer(gl, () => this.run());
+		this.space = new SpaceRenderer(gl);
 
 		// Arcball
 		this.control = new ArcballControl(this.canvas, (deltaTime) =>
@@ -432,26 +439,16 @@ export class InfiniteGridMenu {
 			vec3.transformQuat(vec3.create(), p, this.control.orientation),
 		);
 		positions.forEach((p, ndx) => {
-			// Bring the surrounding photos into view without changing the snap targets.
-			// Account for the square viewport so diagonal neighbors have room too.
-			const radialDistance = Math.hypot(p[0], p[1]);
-			const largestAxis = Math.max(Math.abs(p[0]), Math.abs(p[1]));
-			const spacing = largestAxis > 0 ? 0.175 * radialDistance / largestAxis : 0.175;
-			const displayPosition = vec3.fromValues(p[0] * spacing, p[1] * spacing, p[2]);
-			vec3.normalize(displayPosition, displayPosition);
-			const globeDirection = vec3.normalize(vec3.create(), p);
-			vec3.lerp(displayPosition, displayPosition, globeDirection, globeBlend);
-			vec3.normalize(displayPosition, displayPosition);
+			const displayPosition = vec3.normalize(vec3.create(), p);
 
-			// Keep the selected photo large and its neighbors small enough to fit.
+			// Expand the same spherical layout at rest, enlarging only the centered photo.
 			const frontness = Math.max(0, -p[2] / this.SPHERE_RADIUS);
-			const restingScale = 0.03 + 0.20 * frontness ** 20;
+			const restingScale = 0.05 + 0.34 * frontness ** 20;
 			const finalScale = restingScale + (0.10 - restingScale) * globeBlend;
-			const restingRadius = this.SPHERE_RADIUS * (1 - restingScale);
-			const radius = restingRadius + (0.54 - restingRadius) * globeBlend;
+			const radius = 0.82 + (0.54 - 0.82) * globeBlend;
 			const matrix = mat4.create();
 
-			// The photo direction rotates with the Earth; at rest it expands into the gallery layout.
+			// Keep each photo attached to its direction on the globe throughout the transition.
 			mat4.multiply(
 				matrix,
 				matrix,
@@ -491,6 +488,9 @@ export class InfiniteGridMenu {
 
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+		this.space?.render(this.control.orientation, this.camera.aspect);
+		// Space is a background: never let distant objects cover Earth or photos.
+		gl.clear(gl.DEPTH_BUFFER_BIT);
 		this.earth?.render(this.camera.matrices.view, this.camera.matrices.projection, this.control.orientation);
 		gl.useProgram(this.discProgram);
 
