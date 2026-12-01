@@ -13,7 +13,7 @@ import { discFragShaderSource, discVertShaderSource } from "./shaders";
 export interface MenuItem {
 	image: string;
 	title: string;
-	date: Date;
+	date?: Date;
 	locale: Intl.LocalesArgument; // Usa el tipo más preciso de localización
 }
 
@@ -40,6 +40,7 @@ export class InfiniteGridMenu {
 	private gl: WebGL2RenderingContext | null = null;
 	private discProgram: WebGLProgram | null = null;
 	private discVAO: WebGLVertexArrayObject | null = null;
+	private geometryBuffers: WebGLBuffer[] = [];
 	private discBuffers!: {
 		vertices: Float32Array;
 		indices: Uint16Array;
@@ -86,10 +87,13 @@ export class InfiniteGridMenu {
 	private _deltaFrames = 0;
 	private _frames = 0;
 
-	private movementActive = false;
+	private movementActive = true;
+	private frameId: number | null = null;
+	private disposed = false;
 
 	private TARGET_FRAME_DURATION = 1000 / 60; // 60 fps
 	private SPHERE_RADIUS = 2;
+	private readonly CAMERA_REST_Z = 3;
 
 	public camera: Camera = {
 		matrix: mat4.create(),
@@ -97,7 +101,7 @@ export class InfiniteGridMenu {
 		far: 40,
 		fov: Math.PI / 4,
 		aspect: 1,
-		position: vec3.fromValues(0, 0, 3),
+		position: vec3.fromValues(0, 0, this.CAMERA_REST_Z),
 		up: vec3.fromValues(0, 1, 0),
 		matrices: {
 			view: mat4.create(),
@@ -115,8 +119,14 @@ export class InfiniteGridMenu {
 		private onActiveItemChange: ActiveItemCallback,
 		private onMovementChange: MovementChangeCallback,
 		onInit?: InitCallback,
+		private onOrientationChange?: (orientation: Readonly<quat>) => void,
 	) {
-		this.init(onInit);
+		try {
+			this.init(onInit);
+		} catch (error) {
+			this.dispose();
+			throw error;
+		}
 	}
 
 	public resize(): void {
@@ -131,10 +141,42 @@ export class InfiniteGridMenu {
 			);
 		}
 		this.updateProjectionMatrix();
+		this.run();
 	}
 
-	public run(time = 0): void {
-		this._deltaTime = Math.min(32, time - this._time);
+	public run(): void {
+		if (this.disposed || this.frameId !== null || document.hidden) return;
+		this.frameId = requestAnimationFrame(this.renderFrame);
+	}
+
+	public dispose(): void {
+		this.disposed = true;
+		if (this.frameId !== null) cancelAnimationFrame(this.frameId);
+		this.frameId = null;
+		document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+		this.control?.dispose();
+		if (!this.gl) return;
+		this.geometryBuffers.forEach((buffer) => this.gl?.deleteBuffer(buffer));
+		this.gl.deleteBuffer(this.discInstances?.buffer ?? null);
+		this.gl.deleteVertexArray(this.discVAO);
+		this.gl.deleteTexture(this.tex);
+		this.gl.deleteProgram(this.discProgram);
+	}
+
+	private handleVisibilityChange = (): void => {
+		if (document.hidden) {
+			if (this.frameId !== null) cancelAnimationFrame(this.frameId);
+			this.frameId = null;
+			this._time = 0;
+		} else {
+			this.run();
+		}
+	};
+
+	private renderFrame = (time: number): void => {
+		this.frameId = null;
+		if (this.disposed || document.hidden) return;
+		this._deltaTime = this._time ? Math.min(32, time - this._time) : this.TARGET_FRAME_DURATION;
 		this._time = time;
 		this._deltaFrames = this._deltaTime / this.TARGET_FRAME_DURATION;
 		this._frames += this._deltaFrames;
@@ -142,13 +184,27 @@ export class InfiniteGridMenu {
 		this.animate(this._deltaTime);
 		this.render();
 
-		requestAnimationFrame((t) => this.run(t));
+		const snapTarget = this.control.snapTargetDirection;
+		const settled = !this.control.isPointerDown && snapTarget !== null &&
+			vec3.squaredDistance(snapTarget, this.control.snapDirection) < 0.0001 &&
+			Math.abs(this.control.rotationVelocity) < 0.0001 &&
+			Math.abs(this.camera.position[2] - this.CAMERA_REST_Z) < 0.001;
+		this.setMovementActive(!settled);
+		if (settled) this._time = 0;
+		else this.run();
+	};
+
+	private setMovementActive(isMoving: boolean): void {
+		if (isMoving === this.movementActive) return;
+		this.movementActive = isMoving;
+		this.onMovementChange(isMoving);
 	}
 
 	private init(onInit?: InitCallback): void {
 		const gl = this.canvas.getContext("webgl2", {
 			antialias: true,
-			alpha: false,
+			alpha: true,
+			premultipliedAlpha: false,
 		});
 		if (!gl) {
 			throw new Error("No WebGL 2 context!");
@@ -174,8 +230,8 @@ export class InfiniteGridMenu {
 			},
 		);
 
-		// biome-ignore lint/style/noNonNullAssertion: <explanation>
-		const discProgram = this.discProgram!;
+		const discProgram = this.discProgram;
+		if (!discProgram) throw new Error("Failed to create WebGL program.");
 
 		this.discLocations = {
 			aModelPosition: gl.getAttribLocation(discProgram, "aModelPosition"),
@@ -202,22 +258,28 @@ export class InfiniteGridMenu {
 		// Geometry
 		this.discGeo = new DiscGeometry(56, 1); // rounded, radius
 		this.discBuffers = this.discGeo.data;
-		this.discVAO = makeVertexArray(
+		const vertexBuffer = makeBuffer(gl, this.discBuffers.vertices, gl.STATIC_DRAW);
+		const uvBuffer = makeBuffer(gl, this.discBuffers.uvs, gl.STATIC_DRAW);
+		this.geometryBuffers.push(vertexBuffer, uvBuffer);
+		const geometry = makeVertexArray(
 			gl,
 			[
 				[
-					makeBuffer(gl, this.discBuffers.vertices, gl.STATIC_DRAW),
+					vertexBuffer,
 					this.discLocations.aModelPosition,
 					3,
 				],
 				[
-					makeBuffer(gl, this.discBuffers.uvs, gl.STATIC_DRAW),
+					uvBuffer,
 					this.discLocations.aModelUvs,
 					2,
 				],
 			],
 			this.discBuffers.indices,
 		);
+		if (!geometry) throw new Error("Failed to create WebGL geometry.");
+		this.discVAO = geometry.vertexArray;
+		if (geometry.indexBuffer) this.geometryBuffers.push(geometry.indexBuffer);
 
 		this.icoGeo = new IcosahedronGeometry();
 		this.icoGeo.subdivide(1).spherize(this.SPHERE_RADIUS);
@@ -230,8 +292,12 @@ export class InfiniteGridMenu {
 
 		// Arcball
 		this.control = new ArcballControl(this.canvas, (deltaTime) =>
-			this.onControlUpdate(deltaTime),
+			this.onControlUpdate(deltaTime), () => {
+				this.setMovementActive(true);
+				this.run();
+			},
 		);
+		document.addEventListener("visibilitychange", this.handleVisibilityChange);
 
 		this.updateCameraMatrix();
 		this.updateProjectionMatrix();
@@ -254,55 +320,48 @@ export class InfiniteGridMenu {
 			gl.CLAMP_TO_EDGE,
 			gl.CLAMP_TO_EDGE,
 		);
-
 		const itemCount = Math.max(1, this.items.length); // ensure at least 1 item
 		this.atlasSize = Math.ceil(Math.sqrt(itemCount)); // square atlas
-		const cellSize = 512; // 512x512 images
-		const canvas = document.createElement("canvas");
-		// biome-ignore lint/style/noNonNullAssertion: <explanation>
-		const ctx = canvas.getContext("2d")!;
-		canvas.width = this.atlasSize * cellSize;
-		canvas.height = this.atlasSize * cellSize;
+		const cellSize = 512;
+		const atlas = document.createElement("canvas");
+		atlas.width = this.atlasSize * cellSize;
+		atlas.height = this.atlasSize * cellSize;
+		const atlasContext = atlas.getContext("2d");
+		const cell = document.createElement("canvas");
+		cell.width = cellSize;
+		cell.height = cellSize;
+		const cellContext = cell.getContext("2d");
+		if (!atlasContext || !cellContext) return;
+		atlasContext.fillStyle = "#dee2db";
+		atlasContext.fillRect(0, 0, atlas.width, atlas.height);
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
 
-		Promise.all(
-			this.items.map(
-				(item) =>
-					new Promise<HTMLImageElement>((resolve) => {
-						const img = new Image();
-						img.crossOrigin = "anonymous";
-						img.onload = () => resolve(img);
-						img.src = item.image;
-					}),
-			),
-		).then((images) => {
-			images.forEach((img, i) => {
+		this.items.forEach((item, i) => {
+			const img = new Image();
+			img.crossOrigin = "anonymous";
+			img.onload = () => {
+				if (this.disposed) return;
 				const x = (i % this.atlasSize) * cellSize;
 				const y = Math.floor(i / this.atlasSize) * cellSize;
-
-				// Dibuja la imagen cubriendo toda la celda, sin importar el recorte
-				ctx.drawImage(
+				const size = Math.min(img.width, img.height);
+				cellContext.drawImage(
 					img,
+					(img.width - size) / 2,
+					(img.height - size) / 2,
+					size,
+					size,
 					0,
 					0,
-					img.width,
-					img.height,
-					x,
-					y,
 					cellSize,
 					cellSize,
 				);
-			});
-
-			gl.bindTexture(gl.TEXTURE_2D, this.tex);
-			gl.texImage2D(
-				gl.TEXTURE_2D, // target
-				0, // mip level
-				gl.RGBA, // internal format
-				gl.RGBA, // format
-				gl.UNSIGNED_BYTE, // type
-				canvas, // data
-			);
-			gl.generateMipmap(gl.TEXTURE_2D); // generate mipmaps
+				gl.bindTexture(gl.TEXTURE_2D, this.tex);
+				gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cell);
+				this.run();
+			};
+			// A missing image leaves its placeholder without blocking the others.
+			img.onerror = () => undefined;
+			img.src = item.image;
 		});
 	}
 
@@ -358,11 +417,12 @@ export class InfiniteGridMenu {
 	private animate(deltaTime: number): void {
 		if (!this.gl) return;
 		this.control.update(deltaTime, this.TARGET_FRAME_DURATION);
+		this.onOrientationChange?.(this.control.orientation);
 
 		const positions = this.instancePositions.map((p) =>
 			vec3.transformQuat(vec3.create(), p, this.control.orientation),
 		);
-		const scale = 0.25; // scale of the discs
+		const scale = 0.15; // Leave the planet visible around the active photo.
 		const SCALE_INTENSITY = 0.6; // intensity of the scale effect
 
 		positions.forEach((p, ndx) => {
@@ -485,7 +545,7 @@ export class InfiniteGridMenu {
 		const canvasEl = this.gl.canvas as HTMLCanvasElement;
 		this.camera.aspect = canvasEl.clientWidth / canvasEl.clientHeight;
 		const height = this.SPHERE_RADIUS * 0.35;
-		const distance = this.camera.position[2];
+		const distance = this.CAMERA_REST_Z;
 		if (this.camera.aspect > 1) {
 			this.camera.fov = 2 * Math.atan(height / distance);
 		} else {
@@ -507,16 +567,7 @@ export class InfiniteGridMenu {
 	private onControlUpdate(deltaTime: number): void {
 		const timeScale = deltaTime / this.TARGET_FRAME_DURATION + 0.0001;
 		let damping = 5 / timeScale;
-		let cameraTargetZ = 3;
-
-		const isMoving =
-			this.control.isPointerDown ||
-			Math.abs(this.smoothRotationVelocity) > 0.01;
-
-		if (isMoving !== this.movementActive) {
-			this.movementActive = isMoving;
-			this.onMovementChange(isMoving);
-		}
+		let cameraTargetZ = this.CAMERA_REST_Z;
 
 		// handle snapping to nearest item if not dragging
 		if (!this.control.isPointerDown) {

@@ -1,25 +1,132 @@
 @import "tailwindcss";
-@import "@polgubau/animated";
 
 @font-face {
-  font-family: "Gabarito";
+  font-family: "Plus Jakarta Sans";
   font-style: normal;
-  font-weight: 400;
+  font-weight: 400 900;
   font-display: swap;
   src: url("/src/assets/fonts/Gabarito.ttf") format("truetype");
 }
 
 :root {
-  font-family: "Gabarito", system-ui, Avenir, Helvetica, Arial, sans-serif;
+  font-family: "Gabarito", system-ui, sans-serif;
   line-height: 1.5;
   font-weight: 400;
-
-  color-scheme: light dark;
-
-  @apply antialiased bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100;
-
+  color: #f5f1e8;
+  background: #080d18;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+body { margin: 0; }
+
+.travel-page {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  overflow: hidden;
+  padding: 0 clamp(22px, 5vw, 76px);
+}
+
+.ambient {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 100svh;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 48%, #182b3a 0%, #0c1523 38%, #080d18 80%);
+}
+
+.ambient::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(1px 1px at 22px 38px, #e5efff 95%, transparent),
+    radial-gradient(1px 1px at 104px 92px, #a7cbda 95%, transparent),
+    radial-gradient(1.5px 1.5px at 180px 150px, #e5efff 95%, transparent);
+  background-size: 233px 211px, 317px 281px, 431px 359px;
+  opacity: .38;
+}
+
+.ambient-photo {
+  position: absolute;
+  inset: -20%;
+  background-position: center;
+  background-size: cover;
+  opacity: .09;
+  filter: blur(65px) saturate(.75);
+  animation: ambient-enter 240ms ease-out both;
+}
+
+.experience {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  max-width: 1200px;
+  min-height: 100svh;
+  margin: 0 auto;
+  padding: 20px 0;
+}
+
+.experience--unavailable { min-height: 180px; }
+.sphere-wrap { position: relative; width: min(100%, 1000px); height: min(68svh, 700px); margin: 0 auto; }
+.planet-scene { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.planet {
+  position: relative;
+  width: min(74%, 510px, 70svh);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid #9ac8d442;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #416a78 0%, #1c394a 30%, #101e30 65%, #080e1a 100%);
+  box-shadow: 0 0 45px #7ac5dc24, 0 0 110px #467fa824, inset -35px -25px 80px #050a14c9;
+}
+.planet-surface {
+  position: absolute;
+  inset: -30%;
+  background-image: repeating-linear-gradient(90deg, transparent 0 11%, #a7d3d817 11.1% 11.3%, transparent 11.4% 20%),
+    repeating-linear-gradient(0deg, transparent 0 11%, #a7d3d817 11.1% 11.3%, transparent 11.4% 20%),
+    radial-gradient(ellipse at 30% 35%, #82b9a126, transparent 28%),
+    radial-gradient(ellipse at 70% 65%, #769fa52e, transparent 30%);
+  background-position: var(--planet-x, 0px) var(--planet-y, 0px);
+  transform: rotate(var(--planet-roll, 0rad));
+}
+.planet-shade {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, transparent 25%, #08111b45 65%, #050a14b3 100%);
+  box-shadow: inset 0 0 30px #a6e0ed26;
+}
+.planet-orbit { position: absolute; width: min(88%, 610px, 83svh); aspect-ratio: 1; border: 1px solid #9fc9d82e; border-radius: 50%; }
+.planet-orbit--outer { transform: rotate(-24deg) scaleY(.73); }
+.planet-orbit--inner { transform: rotate(35deg) scaleY(.88); opacity: .55; }
+.sphere-canvas { position: relative; display: block; width: 100%; height: 100%; cursor: grab; }
+.sphere-canvas:active { cursor: grabbing; }
+.sphere-wrap--unavailable { display: grid; place-items: center; height: auto; min-height: 120px; }
+.sphere-wrap--unavailable .sphere-canvas { display: none; }
+.fallback-message { max-width: 360px; text-align: center; color: #b9cbd0; }
+
+.destination { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 160ms ease; }
+.destination--moving { opacity: 0; }
+.destination text { fill: #f5f1e8; stroke: #0b1522; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+.destination-title { font-size: 48px; font-weight: 600; }
+.destination-date { font-size: 36px; font-weight: 500; }
+
+
+@keyframes ambient-enter { from { opacity: 0; } to { opacity: .09; } }
+
+@media (max-width: 600px) {
+  .sphere-wrap { height: min(58svh, 500px); }
+  .sphere-wrap--unavailable { height: auto; }
+  .trip-list ul { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambient-photo { animation: none; }
+  .destination { transition: none; }
 }

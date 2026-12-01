@@ -32,6 +32,7 @@ export function createProgram(
     const shader = createShader(gl, type, shaderSources[ndx]);
     if (shader) {
       gl.attachShader(program, shader);
+      gl.deleteShader(shader);
     }
   });
 
@@ -67,7 +68,7 @@ export function makeVertexArray(
   gl: WebGL2RenderingContext,
   bufLocNumElmPairs: Array<[WebGLBuffer, number, number]>,
   indices?: Uint16Array,
-): WebGLVertexArrayObject | null {
+): { vertexArray: WebGLVertexArrayObject; indexBuffer: WebGLBuffer | null } | null {
   const va = gl.createVertexArray();
   if (!va) return null;
 
@@ -80,8 +81,9 @@ export function makeVertexArray(
     gl.vertexAttribPointer(loc, numElem, gl.FLOAT, false, 0, 0);
   }
 
+  let indexBuffer: WebGLBuffer | null = null;
   if (indices) {
-    const indexBuffer = gl.createBuffer();
+    indexBuffer = gl.createBuffer();
     if (indexBuffer) {
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
@@ -89,7 +91,7 @@ export function makeVertexArray(
   }
 
   gl.bindVertexArray(null);
-  return va;
+  return { vertexArray: va, indexBuffer };
 }
 
 export function resizeCanvasToDisplaySize(canvas: HTMLCanvasElement): boolean {

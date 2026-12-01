@@ -5,6 +5,8 @@ type UpdateCallback = (deltaTime: number) => void;
 export class ArcballControl {
 	private canvas: HTMLCanvasElement;
 	private updateCallback: UpdateCallback;
+	private onInteraction: () => void;
+	private activePointer: number | null = null;
 
 	public isPointerDown = false;
 	public orientation = quat.create();
@@ -23,30 +25,56 @@ export class ArcballControl {
 	private readonly EPSILON = 0.1;
 	private readonly IDENTITY_QUAT = quat.create();
 
-	constructor(canvas: HTMLCanvasElement, updateCallback?: UpdateCallback) {
+	constructor(canvas: HTMLCanvasElement, updateCallback?: UpdateCallback, onInteraction?: () => void) {
 		this.canvas = canvas;
 		this.updateCallback = updateCallback || (() => undefined);
+		this.onInteraction = onInteraction || (() => undefined);
 
-		canvas.addEventListener("pointerdown", (e: PointerEvent) => {
-			vec2.set(this.pointerPos, e.clientX, e.clientY);
-			vec2.copy(this.previousPointerPos, this.pointerPos);
-			this.isPointerDown = true;
-		});
-		canvas.addEventListener("pointerup", () => {
-			this.isPointerDown = false;
-		});
-		canvas.addEventListener("pointerleave", () => {
-			this.isPointerDown = false;
-		});
-		canvas.addEventListener("pointermove", (e: PointerEvent) => {
-			if (this.isPointerDown) {
-				vec2.set(this.pointerPos, e.clientX, e.clientY);
-			}
-		});
+		canvas.addEventListener("pointerdown", this.handlePointerDown);
+		canvas.addEventListener("pointerup", this.handlePointerEnd);
+		canvas.addEventListener("pointercancel", this.handlePointerEnd);
+		canvas.addEventListener("lostpointercapture", this.handlePointerEnd);
+		canvas.addEventListener("pointermove", this.handlePointerMove);
 
 		// disable default panning in touch UIs
 		canvas.style.touchAction = "none";
 	}
+
+	public dispose(): void {
+		this.canvas.removeEventListener("pointerdown", this.handlePointerDown);
+		this.canvas.removeEventListener("pointerup", this.handlePointerEnd);
+		this.canvas.removeEventListener("pointercancel", this.handlePointerEnd);
+		this.canvas.removeEventListener("lostpointercapture", this.handlePointerEnd);
+		this.canvas.removeEventListener("pointermove", this.handlePointerMove);
+	}
+
+	private setPointerPosition(event: PointerEvent): void {
+		const rect = this.canvas.getBoundingClientRect();
+		vec2.set(this.pointerPos, event.clientX - rect.left, event.clientY - rect.top);
+	}
+
+	private handlePointerDown = (event: PointerEvent): void => {
+		if (this.activePointer !== null) return;
+		this.activePointer = event.pointerId;
+		this.setPointerPosition(event);
+		vec2.copy(this.previousPointerPos, this.pointerPos);
+		this.isPointerDown = true;
+		this.canvas.setPointerCapture(event.pointerId);
+		this.onInteraction();
+	};
+
+	private handlePointerMove = (event: PointerEvent): void => {
+		if (event.pointerId !== this.activePointer) return;
+		this.setPointerPosition(event);
+		this.onInteraction();
+	};
+
+	private handlePointerEnd = (event: PointerEvent): void => {
+		if (event.pointerId !== this.activePointer) return;
+		this.activePointer = null;
+		this.isPointerDown = false;
+		this.onInteraction();
+	};
 
 	public update(deltaTime: number, targetFrameDuration = 16): void {
 		const timeScale = deltaTime / targetFrameDuration + 0.00001;
