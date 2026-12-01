@@ -245,19 +245,6 @@ export class IcosahedronGeometry extends Geometry {
 	}
 }
 
-export class PhotoGeometry extends Geometry {
-	constructor() {
-		super();
-		this.addVertex(0, 0, 0);
-		this.lastVertex.uv = vec2.fromValues(0.5, 0.5);
-		for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-			this.addVertex(x, y, 0);
-			this.lastVertex.uv = vec2.fromValues((x + 1) / 2, (y + 1) / 2);
-		}
-		this.addFace(0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 1);
-	}
-}
-
 export class DiscGeometry extends Geometry {
 	constructor(steps = 4, radius = 1) {
 		super();

@@ -4,7 +4,6 @@ uniform mat4 uWorldMatrix;
 uniform mat4 uViewMatrix;
 uniform mat4 uProjectionMatrix;
 uniform vec3 uCameraPosition;
-uniform vec4 uRotationAxisVelocity;
 
 in vec3 aModelPosition;
 in vec3 aModelNormal; // not currently used, but reserved
@@ -18,29 +17,12 @@ flat out int vVisible;
 
 #define PI 3.141593
 
-vec4 projectPhotoVertex(vec3 modelPosition, bool stretch) {
+vec4 projectPhotoVertex(vec3 modelPosition) {
     vec4 worldPosition = uWorldMatrix * aInstanceMatrix * vec4(modelPosition, 1.);
 
     // center of the disc in world space
     vec3 centerPos = (uWorldMatrix * aInstanceMatrix * vec4(0., 0., 0., 1.)).xyz;
     float radius = length(centerPos.xyz);
-
-    // skip the center vertex of the disc geometry
-    if (stretch) {
-        // stretch the disc according to the axis and velocity of the rotation
-        vec3 rotationAxis = uRotationAxisVelocity.xyz;
-        float rotationVelocity = min(.15, uRotationAxisVelocity.w * 15.);
-        // the stretch direction is orthogonal to the rotation axis and the position
-        vec3 stretchDir = normalize(cross(centerPos, rotationAxis));
-        // the position of this vertex relative to the center position
-        vec3 relativeVertexPos = normalize(worldPosition.xyz - centerPos);
-        // vertices more in line with the stretch direction get a larger offset
-        float strength = dot(stretchDir, relativeVertexPos);
-        float invAbsStrength = min(0., abs(strength) - 1.);
-        strength = rotationVelocity * sign(strength) * abs(invAbsStrength * invAbsStrength * invAbsStrength + 1.);
-        // apply the stretch distortion
-        worldPosition.xyz += stretchDir * strength;
-    }
 
     // move the vertex back to the overall sphere
     worldPosition.xyz = radius * normalize(worldPosition.xyz);
@@ -56,12 +38,12 @@ bool insideViewport(vec4 clipPosition) {
 }
 
 void main() {
-    gl_Position = projectPhotoVertex(aModelPosition, gl_VertexID > 0);
+    gl_Position = projectPhotoVertex(aModelPosition);
     // Hide the whole photo until every corner fits inside the canvas.
-    vVisible = insideViewport(projectPhotoVertex(vec3(-1., -1., 0.), true)) &&
-        insideViewport(projectPhotoVertex(vec3(1., -1., 0.), true)) &&
-        insideViewport(projectPhotoVertex(vec3(1., 1., 0.), true)) &&
-        insideViewport(projectPhotoVertex(vec3(-1., 1., 0.), true)) ? 1 : 0;
+    vVisible = insideViewport(projectPhotoVertex(vec3(-1., -1., 0.))) &&
+        insideViewport(projectPhotoVertex(vec3(1., -1., 0.))) &&
+        insideViewport(projectPhotoVertex(vec3(1., 1., 0.))) &&
+        insideViewport(projectPhotoVertex(vec3(-1., 1., 0.))) ? 1 : 0;
 
     vec3 centerPos = (uWorldMatrix * aInstanceMatrix * vec4(0., 0., 0., 1.)).xyz;
     vAlpha = smoothstep(0.5, 1., normalize(centerPos).z) * .9 + .1;

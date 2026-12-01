@@ -7,14 +7,15 @@ import {
 	makeVertexArray,
 	resizeCanvasToDisplaySize,
 } from "./webgl-helpers";
-import { IcosahedronGeometry, PhotoGeometry } from "./geometries";
+import { DiscGeometry, IcosahedronGeometry } from "./geometries";
 import { discFragShaderSource, discVertShaderSource } from "./shaders";
+import { EarthRenderer } from "./earth";
 
 export interface MenuItem {
 	image: string;
 	title: string;
 	date?: Date;
-	locale: Intl.LocalesArgument; // Usa el tipo más preciso de localización
+	locale?: Intl.LocalesArgument;
 }
 
 export type ActiveItemCallback = (index: number) => void;
@@ -48,9 +49,10 @@ export class InfiniteGridMenu {
 		uvs: Float32Array;
 	};
 	private icoGeo!: IcosahedronGeometry;
-	private discGeo!: PhotoGeometry;
+	private discGeo!: DiscGeometry;
 	private worldMatrix = mat4.create();
 	private tex: WebGLTexture | null = null;
+	private earth: EarthRenderer | null = null;
 	private control!: ArcballControl;
 
 	private discLocations!: {
@@ -62,7 +64,6 @@ export class InfiniteGridMenu {
 		uProjectionMatrix: WebGLUniformLocation | null;
 		uCameraPosition: WebGLUniformLocation | null;
 		uScaleFactor: WebGLUniformLocation | null;
-		uRotationAxisVelocity: WebGLUniformLocation | null;
 		uTex: WebGLUniformLocation | null;
 		uFrames: WebGLUniformLocation | null;
 		uItemCount: WebGLUniformLocation | null;
@@ -90,10 +91,12 @@ export class InfiniteGridMenu {
 	private movementActive = true;
 	private frameId: number | null = null;
 	private disposed = false;
+	private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 	private TARGET_FRAME_DURATION = 1000 / 60; // 60 fps
 	private SPHERE_RADIUS = 2;
 	private readonly CAMERA_REST_Z = 3;
+	private readonly CAMERA_DRAG_Z = 3.8;
 
 	public camera: Camera = {
 		matrix: mat4.create(),
@@ -110,7 +113,6 @@ export class InfiniteGridMenu {
 		},
 	};
 
-	public smoothRotationVelocity = 0;
 	public scaleFactor = 1.0;
 
 	constructor(
@@ -119,7 +121,6 @@ export class InfiniteGridMenu {
 		private onActiveItemChange: ActiveItemCallback,
 		private onMovementChange: MovementChangeCallback,
 		onInit?: InitCallback,
-		private onOrientationChange?: (orientation: Readonly<quat>) => void,
 	) {
 		try {
 			this.init(onInit);
@@ -154,8 +155,10 @@ export class InfiniteGridMenu {
 		if (this.frameId !== null) cancelAnimationFrame(this.frameId);
 		this.frameId = null;
 		document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+		this.reducedMotion.removeEventListener("change", this.handleMotionPreferenceChange);
 		this.control?.dispose();
 		if (!this.gl) return;
+		this.earth?.dispose();
 		this.geometryBuffers.forEach((buffer) => this.gl?.deleteBuffer(buffer));
 		this.gl.deleteBuffer(this.discInstances?.buffer ?? null);
 		this.gl.deleteVertexArray(this.discVAO);
@@ -173,6 +176,10 @@ export class InfiniteGridMenu {
 		}
 	};
 
+	private handleMotionPreferenceChange = (): void => {
+		this.run();
+	};
+
 	private renderFrame = (time: number): void => {
 		this.frameId = null;
 		if (this.disposed || document.hidden) return;
@@ -181,7 +188,8 @@ export class InfiniteGridMenu {
 		this._deltaFrames = this._deltaTime / this.TARGET_FRAME_DURATION;
 		this._frames += this._deltaFrames;
 
-		this.animate(this._deltaTime);
+		if (this.movementActive) this.animate(this._deltaTime);
+		if (!this.reducedMotion.matches && this.earth?.cloudsLoaded) this.earth.advanceClouds(this._deltaTime);
 		this.render();
 
 		const snapTarget = this.control.snapTargetDirection;
@@ -190,8 +198,8 @@ export class InfiniteGridMenu {
 			Math.abs(this.control.rotationVelocity) < 0.0001 &&
 			Math.abs(this.camera.position[2] - this.CAMERA_REST_Z) < 0.001;
 		this.setMovementActive(!settled);
-		if (settled) this._time = 0;
-		else this.run();
+		if (!settled || (this.earth?.cloudsLoaded && !this.reducedMotion.matches)) this.run();
+		else this._time = 0;
 	};
 
 	private setMovementActive(isMoving: boolean): void {
@@ -245,10 +253,6 @@ export class InfiniteGridMenu {
 			),
 			uCameraPosition: gl.getUniformLocation(discProgram, "uCameraPosition"),
 			uScaleFactor: gl.getUniformLocation(discProgram, "uScaleFactor"),
-			uRotationAxisVelocity: gl.getUniformLocation(
-				discProgram,
-				"uRotationAxisVelocity",
-			),
 			uTex: gl.getUniformLocation(discProgram, "uTex"),
 			uFrames: gl.getUniformLocation(discProgram, "uFrames"),
 			uItemCount: gl.getUniformLocation(discProgram, "uItemCount"),
@@ -256,7 +260,7 @@ export class InfiniteGridMenu {
 		};
 
 		// Geometry
-		this.discGeo = new PhotoGeometry();
+		this.discGeo = new DiscGeometry(56, 1);
 		this.discBuffers = this.discGeo.data;
 		const vertexBuffer = makeBuffer(gl, this.discBuffers.vertices, gl.STATIC_DRAW);
 		const uvBuffer = makeBuffer(gl, this.discBuffers.uvs, gl.STATIC_DRAW);
@@ -289,6 +293,7 @@ export class InfiniteGridMenu {
 
 		// Texture
 		this.initTexture();
+		this.earth = new EarthRenderer(gl, () => this.run());
 
 		// Arcball
 		this.control = new ArcballControl(this.canvas, (deltaTime) =>
@@ -298,6 +303,7 @@ export class InfiniteGridMenu {
 			},
 		);
 		document.addEventListener("visibilitychange", this.handleVisibilityChange);
+		this.reducedMotion.addEventListener("change", this.handleMotionPreferenceChange);
 
 		this.updateCameraMatrix();
 		this.updateProjectionMatrix();
@@ -343,16 +349,18 @@ export class InfiniteGridMenu {
 				if (this.disposed) return;
 				const x = (i % this.atlasSize) * cellSize;
 				const y = Math.floor(i / this.atlasSize) * cellSize;
-				const scale = Math.min(cellSize / img.width, cellSize / img.height);
-				const width = img.width * scale;
-				const height = img.height * scale;
+				const size = Math.min(img.width, img.height);
 				cellContext.clearRect(0, 0, cellSize, cellSize);
 				cellContext.drawImage(
 					img,
-					(cellSize - width) / 2,
-					(cellSize - height) / 2,
-					width,
-					height,
+					(img.width - size) / 2,
+					(img.height - size) / 2,
+					size,
+					size,
+					0,
+					0,
+					cellSize,
+					cellSize,
 				);
 				gl.bindTexture(gl.TEXTURE_2D, this.tex);
 				gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cell);
@@ -416,7 +424,9 @@ export class InfiniteGridMenu {
 	private animate(deltaTime: number): void {
 		if (!this.gl) return;
 		this.control.update(deltaTime, this.TARGET_FRAME_DURATION);
-		this.onOrientationChange?.(this.control.orientation);
+		const globeBlend = Math.min(1, Math.max(0,
+			(this.camera.position[2] - this.CAMERA_REST_Z) / (this.CAMERA_DRAG_Z - this.CAMERA_REST_Z),
+		));
 
 		const positions = this.instancePositions.map((p) =>
 			vec3.transformQuat(vec3.create(), p, this.control.orientation),
@@ -428,18 +438,24 @@ export class InfiniteGridMenu {
 			const largestAxis = Math.max(Math.abs(p[0]), Math.abs(p[1]));
 			const spacing = largestAxis > 0 ? 0.175 * radialDistance / largestAxis : 0.175;
 			const displayPosition = vec3.fromValues(p[0] * spacing, p[1] * spacing, p[2]);
-			vec3.scale(displayPosition, vec3.normalize(displayPosition, displayPosition), this.SPHERE_RADIUS);
+			vec3.normalize(displayPosition, displayPosition);
+			const globeDirection = vec3.normalize(vec3.create(), p);
+			vec3.lerp(displayPosition, displayPosition, globeDirection, globeBlend);
+			vec3.normalize(displayPosition, displayPosition);
 
 			// Keep the selected photo large and its neighbors small enough to fit.
 			const frontness = Math.max(0, -p[2] / this.SPHERE_RADIUS);
-			const finalScale = 0.03 + 0.185 * frontness ** 20;
+			const restingScale = 0.03 + 0.20 * frontness ** 20;
+			const finalScale = restingScale + (0.10 - restingScale) * globeBlend;
+			const restingRadius = this.SPHERE_RADIUS * (1 - restingScale);
+			const radius = restingRadius + (0.54 - restingRadius) * globeBlend;
 			const matrix = mat4.create();
 
-			// translate disc so it faces outward
+			// The photo direction rotates with the Earth; at rest it expands into the gallery layout.
 			mat4.multiply(
 				matrix,
 				matrix,
-				mat4.fromTranslation(mat4.create(), vec3.negate(vec3.create(), displayPosition)),
+				mat4.fromTranslation(mat4.create(), vec3.scale(vec3.create(), displayPosition, -radius)),
 			);
 			mat4.multiply(
 				matrix,
@@ -450,11 +466,6 @@ export class InfiniteGridMenu {
 				matrix,
 				matrix,
 				mat4.fromScaling(mat4.create(), [finalScale, finalScale, finalScale]),
-			);
-			mat4.multiply(
-				matrix,
-				matrix,
-				mat4.fromTranslation(mat4.create(), [0, 0, -this.SPHERE_RADIUS]),
 			);
 
 			mat4.copy(this.discInstances.matrices[ndx], matrix);
@@ -469,19 +480,19 @@ export class InfiniteGridMenu {
 		);
 		this.gl.bindBuffer(this.gl.ARRAY_BUFFER, null);
 
-		this.smoothRotationVelocity = this.control.rotationVelocity;
 	}
 
 	private render(): void {
 		if (!this.gl || !this.discProgram) return;
 		const gl = this.gl;
 
-		gl.useProgram(this.discProgram);
 		gl.enable(gl.CULL_FACE);
 		gl.enable(gl.DEPTH_TEST);
 
 		gl.clearColor(0, 0, 0, 0);
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+		this.earth?.render(this.camera.matrices.view, this.camera.matrices.projection, this.control.orientation);
+		gl.useProgram(this.discProgram);
 
 		gl.uniformMatrix4fv(
 			this.discLocations.uWorldMatrix,
@@ -504,14 +515,6 @@ export class InfiniteGridMenu {
 			this.camera.position[1],
 			this.camera.position[2],
 		);
-		gl.uniform4f(
-			this.discLocations.uRotationAxisVelocity,
-			this.control.rotationAxis[0],
-			this.control.rotationAxis[1],
-			this.control.rotationAxis[2],
-			this.smoothRotationVelocity * 1.1,
-		);
-
 		gl.uniform1i(this.discLocations.uItemCount, this.items.length);
 		gl.uniform1i(this.discLocations.uAtlasSize, this.atlasSize);
 
@@ -583,8 +586,8 @@ export class InfiniteGridMenu {
 			);
 			this.control.snapTargetDirection = snapDirection;
 		} else {
-			// push camera back if user is dragging quickly
-			cameraTargetZ += this.control.rotationVelocity * 80 + 2.5;
+			// Pull back to reveal the globe without making the zoom depend on drag speed.
+			cameraTargetZ = this.CAMERA_DRAG_Z;
 			damping = 7 / timeScale;
 		}
 

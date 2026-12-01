@@ -61,6 +61,35 @@ body { margin: 0; }
   animation: ambient-enter 240ms ease-out both;
 }
 
+.distant-moon {
+  position: absolute;
+  top: 14%;
+  right: 12%;
+  width: clamp(32px, 4vw, 58px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: url("/moon.webp") center / cover;
+  opacity: .7;
+  box-shadow: inset -8px -6px 15px #10182780, 0 0 24px #d7e6fa18;
+}
+
+.shooting-star {
+  position: absolute;
+  width: clamp(45px, 8vw, 110px);
+  height: 1px;
+  background: linear-gradient(90deg, #f3f7ff, #a6c8ed80 28%, transparent);
+  opacity: 0;
+  animation: shooting-star 24s linear infinite;
+}
+.shooting-star--first { top: 12%; right: 25%; }
+.shooting-star--second { top: 72%; right: 18%; animation-delay: 11s; }
+
+@keyframes shooting-star {
+  0%, 15% { opacity: 0; transform: translate(0, 0) rotate(-22deg); }
+  16% { opacity: .8; }
+  22%, 100% { opacity: 0; transform: translate(-140px, 56px) rotate(-22deg); }
+}
+
 .experience {
   display: flex;
   flex-direction: column;
@@ -74,33 +103,6 @@ body { margin: 0; }
 
 .experience--unavailable { min-height: 180px; }
 .sphere-wrap { position: relative; width: min(100%, 1000px); height: min(68svh, 700px); margin: 0 auto; }
-.planet-scene { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
-.planet {
-  position: relative;
-  width: min(74%, 510px, 70svh);
-  aspect-ratio: 1;
-  overflow: hidden;
-  border-radius: 50%;
-  background: radial-gradient(circle at 32% 25%, #709da3 0%, #365c6c 24%, #1a3447 55%, #0b1727 100%);
-  box-shadow: 0 0 55px #6ea9c11f, 0 0 110px #467fa81a, inset -35px -25px 80px #050a14c9;
-}
-.planet-surface {
-  position: absolute;
-  inset: -30%;
-  background: radial-gradient(ellipse 26% 12% at 35% 38%, #b4cdc33d, transparent 72%),
-    radial-gradient(ellipse 17% 28% at 59% 42%, #829f8e42, transparent 72%),
-    radial-gradient(ellipse 25% 13% at 68% 64%, #a7c7bd38, transparent 72%),
-    radial-gradient(ellipse 13% 25% at 32% 66%, #739b9552, transparent 72%),
-    radial-gradient(ellipse 35% 10% at 48% 53%, #d3e3dc24, transparent 75%);
-  transform: translate(var(--planet-x, 0%), var(--planet-y, 0%)) rotate(var(--planet-roll, 0rad));
-}
-.planet-shade {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 28%, transparent 25%, #08111b45 65%, #050a14b3 100%);
-  box-shadow: inset 0 0 30px #a6e0ed26;
-}
 .sphere-canvas { position: relative; display: block; width: 100%; height: 100%; cursor: grab; }
 .sphere-canvas:active { cursor: grabbing; }
 .sphere-wrap--unavailable { display: grid; place-items: center; height: auto; min-height: 120px; }
@@ -109,14 +111,30 @@ body { margin: 0; }
 
 .destination { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity 160ms ease; }
 .destination--moving { opacity: 0; }
-.destination text { fill: #f5f1e8; stroke: #0b1522; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; }
+.destination text { fill: #f5f1e8; stroke: #0b1522; stroke-width: 5px; stroke-linejoin: round; paint-order: stroke; transform-box: view-box; transform-origin: center; }
 .destination-title { font-size: 48px; font-weight: 600; }
-.destination-date { font-size: 36px; font-weight: 500; }
+.destination-date { font-size: 36px; font-weight: 500; --letter-delay: 140ms; }
+.destination-letter { fill-opacity: 0; stroke-opacity: 0; }
+.destination:not(.destination--moving) text {
+  animation: destination-text-enter 320ms cubic-bezier(.22, 1, .36, 1) var(--letter-delay, 0ms) both;
+}
+.destination:not(.destination--moving) .destination-letter {
+  animation: destination-letter-enter 320ms cubic-bezier(.22, 1, .36, 1)
+    calc(var(--letter-step) * 20ms + var(--letter-delay, 0ms)) both;
+}
 
-
+@keyframes destination-text-enter {
+  from { transform: scale(.65); }
+  to { transform: scale(1); }
+}
+@keyframes destination-letter-enter {
+  from { fill-opacity: 0; stroke-opacity: 0; }
+  to { fill-opacity: 1; stroke-opacity: 1; }
+}
 @keyframes ambient-enter { from { opacity: 0; } to { opacity: .09; } }
 
 @media (max-width: 600px) {
+  .distant-moon { top: 12%; right: 9%; }
   .sphere-wrap { height: min(58svh, 500px); }
   .sphere-wrap--unavailable { height: auto; }
   .trip-list ul { grid-template-columns: 1fr; }
@@ -124,5 +142,8 @@ body { margin: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .ambient-photo { animation: none; }
+  .shooting-star { animation: none; }
   .destination { transition: none; }
+  .destination:not(.destination--moving) text { animation: none; transform: none; }
+  .destination:not(.destination--moving) .destination-letter { animation: none; fill-opacity: 1; stroke-opacity: 1; }
 }
