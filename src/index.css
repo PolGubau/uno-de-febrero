@@ -80,20 +80,19 @@ body { margin: 0; }
   width: min(74%, 510px, 70svh);
   aspect-ratio: 1;
   overflow: hidden;
-  border: 1px solid #9ac8d442;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 28%, #416a78 0%, #1c394a 30%, #101e30 65%, #080e1a 100%);
-  box-shadow: 0 0 45px #7ac5dc24, 0 0 110px #467fa824, inset -35px -25px 80px #050a14c9;
+  background: radial-gradient(circle at 32% 25%, #709da3 0%, #365c6c 24%, #1a3447 55%, #0b1727 100%);
+  box-shadow: 0 0 55px #6ea9c11f, 0 0 110px #467fa81a, inset -35px -25px 80px #050a14c9;
 }
 .planet-surface {
   position: absolute;
   inset: -30%;
-  background-image: repeating-linear-gradient(90deg, transparent 0 11%, #a7d3d817 11.1% 11.3%, transparent 11.4% 20%),
-    repeating-linear-gradient(0deg, transparent 0 11%, #a7d3d817 11.1% 11.3%, transparent 11.4% 20%),
-    radial-gradient(ellipse at 30% 35%, #82b9a126, transparent 28%),
-    radial-gradient(ellipse at 70% 65%, #769fa52e, transparent 30%);
-  background-position: var(--planet-x, 0px) var(--planet-y, 0px);
-  transform: rotate(var(--planet-roll, 0rad));
+  background: radial-gradient(ellipse 26% 12% at 35% 38%, #b4cdc33d, transparent 72%),
+    radial-gradient(ellipse 17% 28% at 59% 42%, #829f8e42, transparent 72%),
+    radial-gradient(ellipse 25% 13% at 68% 64%, #a7c7bd38, transparent 72%),
+    radial-gradient(ellipse 13% 25% at 32% 66%, #739b9552, transparent 72%),
+    radial-gradient(ellipse 35% 10% at 48% 53%, #d3e3dc24, transparent 75%);
+  transform: translate(var(--planet-x, 0%), var(--planet-y, 0%)) rotate(var(--planet-roll, 0rad));
 }
 .planet-shade {
   position: absolute;
@@ -102,9 +101,6 @@ body { margin: 0; }
   background: radial-gradient(circle at 35% 28%, transparent 25%, #08111b45 65%, #050a14b3 100%);
   box-shadow: inset 0 0 30px #a6e0ed26;
 }
-.planet-orbit { position: absolute; width: min(88%, 610px, 83svh); aspect-ratio: 1; border: 1px solid #9fc9d82e; border-radius: 50%; }
-.planet-orbit--outer { transform: rotate(-24deg) scaleY(.73); }
-.planet-orbit--inner { transform: rotate(35deg) scaleY(.88); opacity: .55; }
 .sphere-canvas { position: relative; display: block; width: 100%; height: 100%; cursor: grab; }
 .sphere-canvas:active { cursor: grabbing; }
 .sphere-wrap--unavailable { display: grid; place-items: center; height: auto; min-height: 120px; }

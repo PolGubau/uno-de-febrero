@@ -7,7 +7,7 @@ import {
 	makeVertexArray,
 	resizeCanvasToDisplaySize,
 } from "./webgl-helpers";
-import { DiscGeometry, IcosahedronGeometry } from "./geometries";
+import { IcosahedronGeometry, PhotoGeometry } from "./geometries";
 import { discFragShaderSource, discVertShaderSource } from "./shaders";
 
 export interface MenuItem {
@@ -48,7 +48,7 @@ export class InfiniteGridMenu {
 		uvs: Float32Array;
 	};
 	private icoGeo!: IcosahedronGeometry;
-	private discGeo!: DiscGeometry;
+	private discGeo!: PhotoGeometry;
 	private worldMatrix = mat4.create();
 	private tex: WebGLTexture | null = null;
 	private control!: ArcballControl;
@@ -256,7 +256,7 @@ export class InfiniteGridMenu {
 		};
 
 		// Geometry
-		this.discGeo = new DiscGeometry(56, 1); // rounded, radius
+		this.discGeo = new PhotoGeometry();
 		this.discBuffers = this.discGeo.data;
 		const vertexBuffer = makeBuffer(gl, this.discBuffers.vertices, gl.STATIC_DRAW);
 		const uvBuffer = makeBuffer(gl, this.discBuffers.uvs, gl.STATIC_DRAW);
@@ -343,17 +343,16 @@ export class InfiniteGridMenu {
 				if (this.disposed) return;
 				const x = (i % this.atlasSize) * cellSize;
 				const y = Math.floor(i / this.atlasSize) * cellSize;
-				const size = Math.min(img.width, img.height);
+				const scale = Math.min(cellSize / img.width, cellSize / img.height);
+				const width = img.width * scale;
+				const height = img.height * scale;
+				cellContext.clearRect(0, 0, cellSize, cellSize);
 				cellContext.drawImage(
 					img,
-					(img.width - size) / 2,
-					(img.height - size) / 2,
-					size,
-					size,
-					0,
-					0,
-					cellSize,
-					cellSize,
+					(cellSize - width) / 2,
+					(cellSize - height) / 2,
+					width,
+					height,
 				);
 				gl.bindTexture(gl.TEXTURE_2D, this.tex);
 				gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, cell);
@@ -422,26 +421,30 @@ export class InfiniteGridMenu {
 		const positions = this.instancePositions.map((p) =>
 			vec3.transformQuat(vec3.create(), p, this.control.orientation),
 		);
-		const scale = 0.15; // Leave the planet visible around the active photo.
-		const SCALE_INTENSITY = 0.6; // intensity of the scale effect
-
 		positions.forEach((p, ndx) => {
-			const s =
-				(Math.abs(p[2]) / this.SPHERE_RADIUS) * SCALE_INTENSITY +
-				(1 - SCALE_INTENSITY);
-			const finalScale = s * scale;
+			// Bring the surrounding photos into view without changing the snap targets.
+			// Account for the square viewport so diagonal neighbors have room too.
+			const radialDistance = Math.hypot(p[0], p[1]);
+			const largestAxis = Math.max(Math.abs(p[0]), Math.abs(p[1]));
+			const spacing = largestAxis > 0 ? 0.175 * radialDistance / largestAxis : 0.175;
+			const displayPosition = vec3.fromValues(p[0] * spacing, p[1] * spacing, p[2]);
+			vec3.scale(displayPosition, vec3.normalize(displayPosition, displayPosition), this.SPHERE_RADIUS);
+
+			// Keep the selected photo large and its neighbors small enough to fit.
+			const frontness = Math.max(0, -p[2] / this.SPHERE_RADIUS);
+			const finalScale = 0.03 + 0.185 * frontness ** 20;
 			const matrix = mat4.create();
 
 			// translate disc so it faces outward
 			mat4.multiply(
 				matrix,
 				matrix,
-				mat4.fromTranslation(mat4.create(), vec3.negate(vec3.create(), p)),
+				mat4.fromTranslation(mat4.create(), vec3.negate(vec3.create(), displayPosition)),
 			);
 			mat4.multiply(
 				matrix,
 				matrix,
-				mat4.targetTo(mat4.create(), [0, 0, 0], p, [0, 1, 0]),
+				mat4.targetTo(mat4.create(), [0, 0, 0], displayPosition, [0, 1, 0]),
 			);
 			mat4.multiply(
 				matrix,

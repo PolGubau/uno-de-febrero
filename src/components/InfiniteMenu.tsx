@@ -46,8 +46,8 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 					const yaw = Math.atan2(2 * (w * y + x * z), 1 - 2 * (y * y + x * x));
 					const pitch = Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z))));
 					const roll = Math.atan2(2 * (w * z + x * y), 1 - 2 * (x * x + z * z));
-					planet.style.setProperty("--planet-x", `${yaw * 65}px`);
-					planet.style.setProperty("--planet-y", `${pitch * 65}px`);
+					planet.style.setProperty("--planet-x", `${yaw / Math.PI * 12}%`);
+					planet.style.setProperty("--planet-y", `${pitch / Math.PI * 12}%`);
 					planet.style.setProperty("--planet-roll", `${roll}rad`);
 				},
 			);
@@ -73,8 +73,6 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 			<section className={`experience${webglAvailable ? "" : " experience--unavailable"}`} aria-label="Els nostres viatges">
 				<div className={`sphere-wrap${webglAvailable ? "" : " sphere-wrap--unavailable"}`}>
 					{webglAvailable && <div className="planet-scene" aria-hidden="true">
-						<div className="planet-orbit planet-orbit--outer" />
-						<div className="planet-orbit planet-orbit--inner" />
 						<div className="planet" ref={planetRef}>
 							<div className="planet-surface" />
 							<div className="planet-shade" />
@@ -85,8 +83,8 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 						<>
 							<svg className={`destination${isMoving ? " destination--moving" : ""}`} viewBox="0 0 1000 1000" aria-hidden="true">
 								<defs>
-									<path id={`${pathId}-title`} d="M 125,500 A 375,375 0 0 1 875,500" />
-									<path id={`${pathId}-date`} d="M 110,500 A 390,390 0 0 0 890,500" />
+									<path id={`${pathId}-title`} d="M 140,500 A 360,360 0 0 1 860,500" />
+									<path id={`${pathId}-date`} d="M 120,500 A 380,380 0 0 0 880,500" />
 								</defs>
 								<text className="destination-title" textAnchor="middle"><textPath href={`#${pathId}-title`} startOffset="50%">{activeItem.title}</textPath></text>
 								{activeItem.date && <text className="destination-date" textAnchor="middle"><textPath href={`#${pathId}-date`} startOffset="50%">{formatDate(activeItem)}</textPath></text>}
