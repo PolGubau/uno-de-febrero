@@ -25,6 +25,16 @@ const { createElement } = require("react");
 const { renderToStaticMarkup } = require("react-dom/server");
 const { mat4, quat, vec3, vec4 } = require("gl-matrix");
 
+test("site metadata and accessible heading use the new name", () => {
+  const page = fs.readFileSync("index.html", "utf8");
+  const html = renderToStaticMarkup(createElement(InfiniteMenu));
+  assert.match(page, /<title>Uno de Febrero<\/title>/);
+  assert.match(page, /<meta name="description" content="Uno de Febrero:/);
+  assert.match(page, /<meta property="og:title" content="Uno de Febrero"/);
+  assert.match(page, /<meta name="twitter:title" content="Uno de Febrero"/);
+  assert.match(html, /<h1 class="sr-only">Uno de Febrero<\/h1>/);
+});
+
 test("destination text follows separate arcs and starts hidden while settling", () => {
   const html = renderToStaticMarkup(createElement(InfiniteMenu, {
     items: [{ image: "/photo.webp", title: "Barcelona", date: new Date("2022-12-27"), locale: "ca-ES" }],
@@ -38,7 +48,7 @@ test("destination text follows separate arcs and starts hidden while settling", 
   assert.equal(letters.map((letter) => letter[2]).join(""), "Barcelona");
   assert.deepEqual(letters.map((letter) => Number(letter[1])), [4, 3, 2, 1, 0, 1, 2, 3, 4]);
   assert.match(paths[1][0], /xml:space="preserve"/);
-  assert.match(html, /<h1>Barcelona<\/h1>/);
+  assert.match(html, /<h2>Barcelona<\/h2>/);
   assert.doesNotMatch(html, /NASA Earth Observatory/);
   assert.doesNotMatch(html, /planet-scene|planet-surface|planet-orbit/);
 });
@@ -107,7 +117,7 @@ test("destinations without a capture date do not render an empty date", () => {
   const html = renderToStaticMarkup(createElement(InfiniteMenu, {
     items: [{ image: "/photo.avif", title: "Andorra", locale: "ca-ES" }],
   }));
-  assert.match(html, /<h1>Andorra<\/h1>/);
+  assert.match(html, /<h2>Andorra<\/h2>/);
   assert.doesNotMatch(html, /class="destination-date"|<p><\/p>/);
   assert.equal((html.match(/<textPath/g) || []).length, 1);
 });

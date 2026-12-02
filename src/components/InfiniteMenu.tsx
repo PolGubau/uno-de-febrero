@@ -77,6 +77,7 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 
 	return (
 		<main className="travel-page">
+			<h1 className="sr-only">Uno de Febrero</h1>
 			{isLoading && (
 				<div className="loading-screen" role="status" aria-live="polite">
 					<span className="loading-orbit" aria-hidden="true" />
@@ -102,7 +103,7 @@ const InfiniteMenu: FC<InfiniteMenuProps> = ({ items = defaultItems }) => {
 								<text className="destination-title" textAnchor="middle"><AnimatedTextPath href={`#${pathId}-title`} text={activeItem.title} /></text>
 								{activeItem.date && <text className="destination-date" lang={dateLocale(activeItem)} textAnchor="middle"><AnimatedTextPath href={`#${pathId}-date`} text={formatDate(activeItem) ?? ""} /></text>}
 							</svg>
-							<div className="sr-only"><h1>{activeItem.title}</h1>{activeItem.date && <p lang={dateLocale(activeItem)}>{formatDate(activeItem)}</p>}</div>
+							<div className="sr-only"><h2>{activeItem.title}</h2>{activeItem.date && <p lang={dateLocale(activeItem)}>{formatDate(activeItem)}</p>}</div>
 						</>
 					)}
 					{!webglAvailable && <p className="fallback-message">Tu navegador no puede mostrar la esfera. Descubre los viajes a continuación.</p>}
